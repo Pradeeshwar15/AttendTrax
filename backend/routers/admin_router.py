@@ -1547,6 +1547,7 @@ class AdminModifyAttendanceRequest(BaseModel):
 @router.get("/attendance/overview")
 async def get_attendance_overview(
     date: str,
+    department_code: Optional[str] = None,
     current_user: dict = _admin_dep,
     db: AsyncSession = Depends(get_db)
 ):
@@ -1555,19 +1556,31 @@ async def get_attendance_overview(
     hod_dept = _resolve_hod_dept_code(current_user) if user_role == "DEPT_ADMIN" else ""
     user_dept = str(current_user.get("department_code") or "").upper()
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
-    is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
+    is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username or department_code == "PLACEMENT")
 
     if is_placement:
         return await get_placement_attendance_overview(db, date)
 
     overview = await get_sql_date_attendance_overview(db, date)
-    if user_role == "DEPT_ADMIN":
-        if hod_dept != "PLACEMENT":
-            if isinstance(overview, dict):
-                if "submitted" in overview:
-                    overview["submitted"] = [s for s in overview["submitted"] if _matches_dept(s.get("class_id") or s.get("ClassID", ""), hod_dept)]
-                if "pending" in overview:
-                    overview["pending"] = [p for p in overview["pending"] if _matches_dept(p.get("class_id") or p.get("ClassID", ""), hod_dept)]
+    effective_dept = hod_dept if (user_role == "DEPT_ADMIN" and hod_dept) else department_code
+    if effective_dept and effective_dept not in ("ALL", ""):
+        if isinstance(overview, dict):
+            if "submitted" in overview:
+                overview["submitted"] = [s for s in overview["submitted"] if _matches_dept(s.get("class_id") or s.get("ClassID", ""), effective_dept)]
+            if "pending" in overview:
+                overview["pending"] = [p for p in overview["pending"] if _matches_dept(p.get("class_id") or p.get("ClassID", ""), effective_dept)]
+
+    if isinstance(overview, dict):
+        sub_list = overview.get("submitted", [])
+        pend_list = overview.get("pending", [])
+        overview["submitted_count"] = len(sub_list)
+        overview["pending_count"] = len(pend_list)
+        overview["total_classes"] = len(sub_list) + len(pend_list)
+
+        tot_students = sum((s.get("total_students") or 0) for s in sub_list)
+        tot_present = sum(((s.get("present") or 0) + (s.get("on_duty") or 0)) for s in sub_list)
+        overview["daily_attendance_pct"] = round((tot_present / tot_students * 100), 1) if tot_students > 0 else 0.0
+
     return overview
 
 

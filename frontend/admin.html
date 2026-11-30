@@ -1550,21 +1550,24 @@
           <div class="card">
             <div class="card-body flex items-center justify-between" style="flex-wrap:wrap;gap:1rem;">
               <div class="flex items-center gap-3" style="flex-wrap:wrap;flex:1;">
-                <div class="form-group" style="min-width:240px;margin-bottom:0;">
+                <div class="form-group" id="report-dept-filter-wrap" style="min-width:240px;margin-bottom:0;">
                   <label class="form-label" style="font-weight:700;">Department Filter</label>
                   <select id="report-dept-selector" class="form-control" style="font-weight:600;">
-                    <option value="ALL">️ All Departments (College-wide)</option>
+                    <option value="ALL">All Departments (College-wide)</option>
                     <option value="CSE" selected>Computer Science &amp; Engineering (CSE)</option>
                     <option value="IT">Information Technology (IT)</option>
                     <option value="AIDS">AI &amp; Data Science (AI &amp; DS)</option>
                     <option value="ECE">Electronics &amp; Communication (ECE)</option>
-                    <option value="MECH">️ Mechanical Engineering (MECH)</option>
+                    <option value="MECH">Mechanical Engineering (MECH)</option>
                     <option value="EEE">Electrical &amp; Electronics (EEE)</option>
-                    <option value="CYBER">️ Cyber Security (CYBER)</option>
+                    <option value="CYBER">Cyber Security (CYBER)</option>
                     <option value="AIML">AI &amp; Machine Learning (AI &amp; ML)</option>
                     <option value="SH">Science &amp; Humanities (S &amp; H)</option>
                     <option value="PLACEMENT">Training &amp; Placement (PLACEMENT)</option>
                   </select>
+                </div>
+                <div id="report-hod-badge" class="badge badge-primary" style="display:none;align-self:flex-end;font-size:0.85rem;padding:0.5rem 0.9rem;background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe;font-weight:600;">
+                  Department Sandbox: CSE
                 </div>
                 <div class="form-group" style="min-width:240px;margin-bottom:0;">
                   <label class="form-label" style="font-weight:700;">Section Student Roster</label>
@@ -1581,54 +1584,69 @@
             </div>
           </div>
 
-          <!-- Department Overview KPI Summary -->
-          <div class="kpi-grid" id="report-dept-summary-grid">
-            <div class="kpi-card">
-              <div class="kpi-label">Department Attendance Rate</div>
-              <div class="kpi-value" id="report-dept-kpi-pct">—</div>
-              <div class="kpi-sub" id="report-dept-kpi-pct-sub">Aggregated student rate</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Total Students Enrolled</div>
-              <div class="kpi-value" id="report-dept-kpi-students">—</div>
-              <div class="kpi-sub" id="report-dept-kpi-students-sub">Active enrolled students</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Class Sections</div>
-              <div class="kpi-value" id="report-dept-kpi-sections">—</div>
-              <div class="kpi-sub" id="report-dept-kpi-sections-sub">Batches &amp; cohorts</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Defaulters (&lt;75%)</div>
-              <div class="kpi-value" id="report-dept-kpi-defaulters" style="color:var(--danger);">—</div>
-              <div class="kpi-sub" id="report-dept-kpi-defaulters-sub">Students below threshold</div>
-            </div>
-          </div>
-
-          <!-- Department Section Comparative Matrix -->
-          <div class="card" id="report-sections-matrix-card">
-            <div class="card-header flex items-center justify-between">
+          <!-- Daily Department Attendance Report -->
+          <div class="card" id="report-daily-attendance-container">
+            <div class="card-header flex items-center justify-between" style="flex-wrap:wrap;gap:1rem;">
               <div>
-                <h3 id="report-dept-matrix-title" style="margin:0;">Department Section Performance Matrix</h3>
-                <p class="text-xs text-muted" style="margin-top:0.2rem;">Comparative analysis of all sections in selected department</p>
+                <h3 style="display:flex;align-items:center;gap:0.5rem;color:var(--gray-900);margin:0;">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></svg>
+                  <span>Daily Department Attendance Report</span>
+                </h3>
+                <p class="text-xs text-muted" style="margin-top:0.25rem;" id="report-daily-subtitle">Live daily attendance status across all class sections for selected date</p>
+              </div>
+
+              <!-- Date Controls Toolbar -->
+              <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm btn-secondary" id="report-quick-today-btn" style="padding:0.4rem 0.75rem;font-size:0.82rem;font-weight:600;">Today</button>
+                <button type="button" class="btn btn-sm btn-secondary" id="report-quick-yesterday-btn" style="padding:0.4rem 0.75rem;font-size:0.82rem;font-weight:600;">Yesterday</button>
+                <input type="date" id="report-daily-date" class="form-control" style="font-size:0.88rem;padding:0.35rem 0.65rem;min-width:145px;max-width:160px;" />
+                <button type="button" class="btn btn-sm btn-primary" id="report-refresh-daily-btn" style="padding:0.4rem 0.85rem;display:inline-flex;align-items:center;gap:0.35rem;font-weight:600;">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+                  <span>Refresh</span>
+                </button>
               </div>
             </div>
-            <div class="card-body" style="padding:0;">
-              <div class="table-wrapper">
+
+            <div class="card-body" style="padding:1.25rem;">
+              <!-- Live KPI Metrics Bar -->
+              <div class="grid grid-cols-4 gap-3" id="report-daily-kpi-bar" style="margin-bottom:1.25rem;">
+                <div class="card" style="margin:0;background:var(--gray-50);border:1px solid var(--gray-200);padding:0.85rem 1rem;">
+                  <span class="text-xs text-muted font-bold" style="text-transform:uppercase;letter-spacing:0.05em;">Classes Tracked</span>
+                  <div id="report-daily-stat-total" class="font-bold text-2xl" style="color:var(--gray-900);margin-top:0.25rem;">0</div>
+                  <span class="text-xs text-muted">Department cohorts</span>
+                </div>
+                <div class="card" style="margin:0;background:#f0fdf4;border:1px solid #bbf7d0;padding:0.85rem 1rem;">
+                  <span class="text-xs font-bold" style="color:#166534;text-transform:uppercase;letter-spacing:0.05em;">Submitted Sessions</span>
+                  <div id="report-daily-stat-submitted" class="font-bold text-2xl" style="color:#15803d;margin-top:0.25rem;">0</div>
+                  <span class="text-xs" style="color:#166534;">Marked by faculty</span>
+                </div>
+                <div class="card" style="margin:0;background:#fffbeb;border:1px solid #fde68a;padding:0.85rem 1rem;">
+                  <span class="text-xs font-bold" style="color:#92400e;text-transform:uppercase;letter-spacing:0.05em;">Pending Sessions</span>
+                  <div id="report-daily-stat-pending" class="font-bold text-2xl" style="color:#b45309;margin-top:0.25rem;">0</div>
+                  <span class="text-xs" style="color:#92400e;">Awaiting submission</span>
+                </div>
+                <div class="card" style="margin:0;background:#eff6ff;border:1px solid #bfdbfe;padding:0.85rem 1rem;">
+                  <span class="text-xs font-bold" style="color:#1e40af;text-transform:uppercase;letter-spacing:0.05em;">Daily Attendance Rate</span>
+                  <div id="report-daily-stat-pct" class="font-bold text-2xl" style="color:#1d4ed8;margin-top:0.25rem;">0%</div>
+                  <span class="text-xs" style="color:#1e40af;">Aggregated daily rate</span>
+                </div>
+              </div>
+
+              <!-- Daily Attendance Sections Breakdown Table -->
+              <div class="table-wrapper" style="border:1px solid var(--gray-200);border-radius:8px;overflow:hidden;">
                 <table>
                   <thead>
                     <tr>
-                      <th>Section / Class Name</th>
-                      <th>Total Students</th>
-                      <th>Attended Hours</th>
-                      <th>Absent Hours</th>
-                      <th>Attendance Rate</th>
-                      <th>Defaulters (&lt;75%)</th>
-                      <th>Action</th>
+                      <th style="min-width:140px;">Section / Class</th>
+                      <th style="min-width:90px;">Slot / Hour</th>
+                      <th style="min-width:200px;">Subject &amp; Faculty</th>
+                      <th style="min-width:160px;">Attendance Breakdown</th>
+                      <th style="min-width:110px;">Rate (%)</th>
+                      <th style="min-width:110px;">Status</th>
                     </tr>
                   </thead>
-                  <tbody id="report-sections-matrix-tbody">
-                    <tr><td colspan="7" class="text-center text-muted" style="padding:1.5rem;">Select a department to view section comparative matrix.</td></tr>
+                  <tbody id="report-daily-tbody">
+                    <tr><td colspan="6" class="text-center text-muted" style="padding:2rem;">Loading daily attendance data...</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -4931,17 +4949,221 @@ async function deleteSubject(e) {
 }
 
 // ════════════════════════════════════════════════════════════════
-//  REPORTS
+//  REPORTS & DAILY DEPARTMENT ATTENDANCE
 // ════════════════════════════════════════════════════════════════
 let reportData = [];
+let currentDailyDeptReportData = null;
+
+function getActiveReportDepartment() {
+  const userRole = (getRole() || '').toUpperCase();
+  const curUsername = (getUsername() || '').toLowerCase();
+  const isDeptAdmin = userRole === 'DEPT_ADMIN';
+  if (isDeptAdmin) {
+    if (curUsername.startsWith('hod.')) {
+      return curUsername.replace('hod.', '').toUpperCase();
+    }
+    return 'CSE';
+  }
+  const sel = document.getElementById('report-dept-selector');
+  return sel ? sel.value : 'ALL';
+}
+
+async function initDepartmentReportsSection() {
+  const userRole = (getRole() || '').toUpperCase();
+  const curUsername = (getUsername() || '').toLowerCase();
+  const isDeptAdmin = userRole === 'DEPT_ADMIN';
+
+  let hodDept = 'CSE';
+  if (curUsername.startsWith('hod.')) {
+    hodDept = curUsername.replace('hod.', '').toUpperCase();
+  }
+
+  const filterWrap = document.getElementById('report-dept-filter-wrap');
+  const hodBadge = document.getElementById('report-hod-badge');
+  const deptSelect = document.getElementById('report-dept-selector');
+
+  if (isDeptAdmin) {
+    if (filterWrap) filterWrap.style.display = 'none';
+    if (hodBadge) {
+      hodBadge.style.display = 'inline-flex';
+      hodBadge.textContent = `Department Sandbox: ${hodDept}`;
+    }
+    if (deptSelect) deptSelect.value = hodDept;
+  } else {
+    if (filterWrap) filterWrap.style.display = 'flex';
+    if (hodBadge) hodBadge.style.display = 'none';
+  }
+
+  // Set default date to today YYYY-MM-DD if empty
+  const dateInput = document.getElementById('report-daily-date');
+  if (dateInput && !dateInput.value) {
+    const d = new Date();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    dateInput.value = `${yyyy}-${mm}-${dd}`;
+  }
+
+  await populateReportClassFilter();
+  await loadDailyDepartmentReport();
+}
+
 async function populateReportClassFilter() {
   const sel = document.getElementById('report-class-filter');
-  if (sel.options.length > 1) return;
-  const classes = allClasses.length ? allClasses : await api.get('/admin/classes').catch(() => []);
-  classes.forEach(c => {
-    const o = document.createElement('option');
-    o.value = c.ClassID; o.textContent = c.ClassName;
-    sel.appendChild(o);
+  if (!sel) return;
+  const activeDept = getActiveReportDepartment();
+
+  showLoader(true);
+  try {
+    const classes = allClasses.length ? allClasses : await api.get('/admin/classes').catch(() => []);
+    sel.innerHTML = '<option value="">— Select Section to View Roster —</option>';
+
+    const filtered = (activeDept && activeDept !== 'ALL')
+      ? classes.filter(c => {
+          const cid = String(c.ClassID || c.ClassName || '').toUpperCase().replace(/[\s_-]/g, '');
+          const normDept = activeDept.toUpperCase().replace(/[\s_-]/g, '');
+          return cid.startsWith(normDept) || cid.includes(normDept);
+        })
+      : classes;
+
+    filtered.forEach(c => {
+      const o = document.createElement('option');
+      o.value = c.ClassID;
+      o.textContent = c.ClassName || c.ClassID;
+      sel.appendChild(o);
+    });
+  } catch(err) {
+    console.warn('Failed populating report class filter:', err);
+  } finally {
+    showLoader(false);
+  }
+}
+
+async function loadDailyDepartmentReport() {
+  const dateInput = document.getElementById('report-daily-date');
+  const dateRaw = dateInput ? dateInput.value : '';
+  if (!dateRaw) {
+    showToast('Please select a valid date.', 'warning');
+    return;
+  }
+  const parts = dateRaw.split('-');
+  const dateStr = `${parts[2]}-${parts[1]}-${parts[0]}`; // DD-MM-YYYY
+  const activeDept = getActiveReportDepartment();
+
+  const subTitle = document.getElementById('report-daily-subtitle');
+  if (subTitle) {
+    const deptLabel = (activeDept && activeDept !== 'ALL') ? `${activeDept} Department` : 'All Departments';
+    subTitle.textContent = `Daily attendance review for ${deptLabel} on ${dateStr}`;
+  }
+
+  showLoader(true);
+  try {
+    const res = await api.get(`/admin/attendance/overview?date=${encodeURIComponent(dateStr)}&department_code=${encodeURIComponent(activeDept)}`);
+    currentDailyDeptReportData = res;
+    renderDailyDepartmentReport(res);
+  } catch(err) {
+    showToast(err.message || 'Failed to load daily attendance report.', 'error');
+  } finally {
+    showLoader(false);
+  }
+}
+
+function renderDailyDepartmentReport(data) {
+  const statTotal = document.getElementById('report-daily-stat-total');
+  const statSubmitted = document.getElementById('report-daily-stat-submitted');
+  const statPending = document.getElementById('report-daily-stat-pending');
+  const statPct = document.getElementById('report-daily-stat-pct');
+
+  if (statTotal) statTotal.textContent = data.total_classes || 0;
+  if (statSubmitted) statSubmitted.textContent = data.submitted_count || 0;
+  if (statPending) statPending.textContent = data.pending_count || 0;
+  if (statPct) statPct.textContent = `${data.daily_attendance_pct !== undefined ? data.daily_attendance_pct : 0}%`;
+
+  const tbody = document.getElementById('report-daily-tbody');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+
+  const submitted = data.submitted || [];
+  const pending = data.pending || [];
+
+  if (!submitted.length && !pending.length) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="6" class="text-center text-muted" style="padding:2.5rem 1rem;">
+          <div style="margin-bottom:0.5rem;opacity:0.6;">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          </div>
+          <div class="font-semibold" style="color:var(--gray-700);">No class records or attendance found for this date.</div>
+          <div class="text-xs text-muted" style="margin-top:0.25rem;">It may be a weekend, holiday, or no timetable sessions are scheduled.</div>
+        </td>
+      </tr>`;
+    return;
+  }
+
+  // Render submitted sessions
+  submitted.forEach(s => {
+    const cname = escapeHtml(s.class_name || s.class_id || '');
+    const hr = escapeHtml(s.hour || 'DAY');
+    const sname = escapeHtml(s.subject_name || s.subject_id || 'General Session');
+    const scode = s.subject_id ? `<span class="text-xs text-muted">(${escapeHtml(s.subject_id)})</span>` : '';
+    const fac = escapeHtml(s.faculty_name || 'Faculty Staff');
+    const p = s.present || 0;
+    const a = s.absent || 0;
+    const od = s.on_duty || 0;
+    const pct = s.percentage !== undefined ? s.percentage : 0;
+    const barCls = pct >= 75 ? 'progress-good' : pct >= 60 ? 'progress-warn' : 'progress-danger';
+
+    tbody.innerHTML += `
+      <tr>
+        <td class="font-semibold" style="color:var(--gray-900);">${cname}</td>
+        <td><span class="badge" style="background:var(--gray-100);color:var(--gray-800);font-weight:600;">${hr}</span></td>
+        <td>
+          <div class="font-semibold" style="font-size:0.88rem;">${sname} ${scode}</div>
+          <div class="text-xs text-muted">${fac}</div>
+        </td>
+        <td>
+          <div style="display:flex;gap:0.35rem;align-items:center;flex-wrap:wrap;">
+            <span class="badge badge-success" style="font-weight:600;">${p} P</span>
+            <span class="badge badge-absent" style="font-weight:600;">${a} A</span>
+            <span class="badge" style="background:#e0e7ff;color:#3730a3;font-weight:600;">${od} OD</span>
+          </div>
+        </td>
+        <td>
+          <div style="display:flex;align-items:center;gap:0.4rem;">
+            <div class="progress-bar-wrap" style="width:60px;"><div class="progress-bar ${barCls}" style="width:${pct}%"></div></div>
+            <span class="font-semibold text-xs">${pct}%</span>
+          </div>
+        </td>
+        <td>
+          <span class="badge badge-present" style="display:inline-flex;align-items:center;gap:3px;font-weight:600;">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Submitted
+          </span>
+        </td>
+      </tr>`;
+  });
+
+  // Render pending sessions
+  pending.forEach(p => {
+    const cname = escapeHtml(p.class_name || p.class_id || '');
+    const scnt = p.student_count ? `(${p.student_count} students)` : '';
+
+    tbody.innerHTML += `
+      <tr style="background:#fafafa;">
+        <td class="font-semibold" style="color:var(--gray-700);">${cname}</td>
+        <td><span class="text-xs text-muted">—</span></td>
+        <td>
+          <div class="text-xs text-muted" style="font-style:italic;">Attendance session not yet submitted ${scnt}</div>
+        </td>
+        <td>
+          <span class="text-xs text-muted">Awaiting submission</span>
+        </td>
+        <td><span class="text-xs text-muted">—</span></td>
+        <td>
+          <span class="badge badge-warning" style="display:inline-flex;align-items:center;gap:3px;font-weight:600;">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Pending
+          </span>
+        </td>
+      </tr>`;
   });
 }
 
@@ -5066,6 +5288,35 @@ document.getElementById('export-csv-btn')?.addEventListener('click', exportRoste
 document.getElementById('export-roster-top-btn')?.addEventListener('click', exportRosterCsv);
 document.getElementById('export-matrix-csv-btn')?.addEventListener('click', exportMatrixCsv);
 document.getElementById('export-matrix-top-btn')?.addEventListener('click', exportMatrixCsv);
+
+document.getElementById('report-quick-today-btn')?.addEventListener('click', () => {
+  const d = new Date();
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const el = document.getElementById('report-daily-date');
+  if (el) el.value = `${yyyy}-${mm}-${dd}`;
+  loadDailyDepartmentReport();
+});
+
+document.getElementById('report-quick-yesterday-btn')?.addEventListener('click', () => {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const el = document.getElementById('report-daily-date');
+  if (el) el.value = `${yyyy}-${mm}-${dd}`;
+  loadDailyDepartmentReport();
+});
+
+document.getElementById('report-daily-date')?.addEventListener('change', loadDailyDepartmentReport);
+document.getElementById('report-refresh-daily-btn')?.addEventListener('click', loadDailyDepartmentReport);
+
+document.getElementById('report-dept-selector')?.addEventListener('change', async () => {
+  await populateReportClassFilter();
+  await loadDailyDepartmentReport();
+});
 
 // ════════════════════════════════════════════════════════════════
 //  IMPORT ATTENDANCE REGISTERS & RECORDS
