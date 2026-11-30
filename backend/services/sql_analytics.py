@@ -17,6 +17,17 @@ def get_ist_today_str() -> str:
     return datetime.now(ist_tz).strftime("%d-%m-%Y")
 
 
+def format_ist_timestamp(dt: Optional[datetime]) -> str:
+    if not dt:
+        return ""
+    if dt.tzinfo is None:
+        ist_dt = dt + timedelta(hours=5, minutes=30)
+    else:
+        ist_tz = timezone(timedelta(hours=5, minutes=30))
+        ist_dt = dt.astimezone(ist_tz)
+    return ist_dt.strftime("%I:%M %p")
+
+
 def parse_date_str(d_str: str) -> Optional[date]:
     if not d_str:
         return None
@@ -449,10 +460,187 @@ async def get_sql_daily_attendance_for_edit(
     date_str: str,
     hour: str = "DAY",
     subject_id: str = ""
-) -> List[Dict[str, str]]:
+) -> Dict[str, Any]:
     """
-    Fetches students for editing attendance for any specific date and hour.
-    Replaces sheets.get_daily_attendance_for_edit().
+    Fetches students and existing attendance status for viewing/modifying.
+    Returns structured dictionary with metadata and student roster.
+    """
+    clean_cid = str(class_id or "").strip().upper()
+    if clean_cid.isdigit():
+        cls_stmt = select(ClassRoom).where(or_(ClassRoom.class_code == clean_cid, ClassRoom.id == int(clean_cid)))
+    else:
+        cls_stmt = select(ClassRoom).where(ClassRoom.class_code == clean_cid)
+    cls_obj = (await db.execute(cls_stmt)).scalar_one_or_none()
+    if not cls_obj:
+        return {"class_id": clean_cid, "date": date_str, "students": []}
+
+    c_pk = cls_obj.id
+    target_date = parse_date_str(date_str) or date.today()
+    hour_val = (hour or "DAY").strip().upper()
+
+    # Get active students
+    st_stmt = select(Student).where(and_(Student.class_id == c_pk, Student.status == "ACTIVE")).order_by(Student.reg_no)
+    students = (await db.execute(st_stmt)).scalars().all()
+
+    # Check existing session with faculty info
+    sess_stmt = (
+        select(AttendanceSession, User.full_name)
+        .outerjoin(User, AttendanceSession.faculty_id == User.id)
+        .where(
+            and_(
+                AttendanceSession.class_id == c_pk,
+                AttendanceSession.session_date == target_date,
+                AttendanceSession.slot_hour == hour_val
+            )
+        )
+    )
+    sess_row = (await db.execute(sess_stmt)).first()
+    sess_obj = sess_row[0] if sess_row else None
+    fac_name = sess_row[1] if sess_row else ""
+
+    status_map = {}
+    if sess_obj:
+        rec_stmt = select(AttendanceRecord.student_id, AttendanceRecord.status).where(AttendanceRecord.session_id == sess_obj.id)
+        status_map = {sid: st for sid, st in (await db.execute(rec_stmt)).all()}
+
+    student_list = [
+        {
+            "reg_no": s.reg_no,
+            "RegNo": s.reg_no,
+            "name": s.name,
+            "Name": s.name,
+            "status": status_map.get(s.id, "P") if sess_obj else "P",
+            "Status": status_map.get(s.id, "P") if sess_obj else "P"
+        }
+        for s in students
+    ]
+
+    return {
+        "class_id": cls_obj.class_code,
+        "class_name": cls_obj.class_name,
+        "date": date_str,
+        "hour": hour_val,
+        "subject_id": subject_id,
+        "is_submitted": bool(sess_obj),
+        "faculty_name": fac_name,
+        "faculty_id": str(sess_obj.faculty_id) if sess_obj else "",
+        "last_timestamp": format_ist_timestamp(sess_obj.created_at) if sess_obj else "",
+        "students": student_list
+    }
+
+
+async def get_sql_placement_daily_attendance_for_edit(
+    db: AsyncSession,
+    class_id: str,
+    date_str: str,
+    hour: str = "DAY",
+    subject_id: str = ""
+) -> Dict[str, Any]:
+    """
+    Fetches students and existing placement attendance status from placement_attendance table.
+    Enables Placement HOD to view and edit placement sessions with full roster and IST timestamps.
+    """
+    clean_cid = str(class_id or "").strip().upper()
+    if clean_cid.isdigit():
+        cls_stmt = select(ClassRoom).where(or_(ClassRoom.class_code == clean_cid, ClassRoom.id == int(clean_cid)))
+    else:
+        cls_stmt = select(ClassRoom).where(ClassRoom.class_code == clean_cid)
+    cls_obj = (await db.execute(cls_stmt)).scalar_one_or_none()
+    if not cls_obj:
+        return {"class_id": clean_cid, "date": date_str, "students": []}
+
+    c_pk = cls_obj.id
+    target_date = parse_date_str(date_str) or date.today()
+    hour_val = (hour or "DAY").strip().upper()
+
+    # 1. Fetch active students in class (first priority: placement-willing students)
+    st_stmt = (
+        select(Student)
+        .where(
+            and_(
+                Student.class_id == c_pk,
+                Student.status == "ACTIVE",
+                func.lower(Student.placement_willingness) == "active"
+            )
+        )
+        .order_by(Student.reg_no)
+    )
+    students = (await db.execute(st_stmt)).scalars().all()
+    if not students:
+        st_stmt_all = select(Student).where(and_(Student.class_id == c_pk, Student.status == "ACTIVE")).order_by(Student.reg_no)
+        students = (await db.execute(st_stmt_all)).scalars().all()
+
+    # 2. Query placement_attendance for class & date
+    pl_stmt = (
+        select(PlacementAttendance, User.full_name)
+        .outerjoin(User, PlacementAttendance.faculty_id == User.id)
+        .where(
+            and_(
+                PlacementAttendance.class_id == c_pk,
+                PlacementAttendance.attendance_date == target_date
+            )
+        )
+    )
+    if hour_val and hour_val != "DAY":
+        pl_stmt = pl_stmt.where(func.upper(PlacementAttendance.slot_type) == hour_val)
+
+    pl_rows = (await db.execute(pl_stmt)).all()
+
+    status_map = {}
+    fac_name = ""
+    fac_id = ""
+    created_at = None
+    topic = ""
+
+    for pl, f_name in pl_rows:
+        status_map[pl.student_id] = pl.status
+        if not fac_name and f_name:
+            fac_name = f_name
+        if not fac_id and pl.faculty_id:
+            fac_id = str(pl.faculty_id)
+        if not created_at and pl.created_at:
+            created_at = pl.created_at
+        if not topic and pl.training_topic:
+            topic = pl.training_topic
+
+    is_submitted = len(pl_rows) > 0
+    student_list = [
+        {
+            "reg_no": s.reg_no,
+            "RegNo": s.reg_no,
+            "name": s.name,
+            "Name": s.name,
+            "status": status_map.get(s.id, "P") if is_submitted else "P",
+            "Status": status_map.get(s.id, "P") if is_submitted else "P"
+        }
+        for s in students
+    ]
+
+    return {
+        "class_id": cls_obj.class_code,
+        "class_name": cls_obj.class_name,
+        "date": date_str,
+        "hour": hour_val,
+        "subject_id": subject_id or "PLACEMENT",
+        "training_topic": topic or "Placement Training",
+        "is_submitted": is_submitted,
+        "faculty_name": fac_name or "Placement Faculty",
+        "faculty_id": fac_id,
+        "last_timestamp": format_ist_timestamp(created_at) if created_at else "",
+        "students": student_list
+    }
+
+
+async def update_sql_placement_daily_attendance(
+    db: AsyncSession,
+    class_id: str,
+    date_str: str,
+    hour: str,
+    admin_id: str,
+    attendance_map: Dict[str, str]
+) -> Dict[str, Any]:
+    """
+    Updates or inserts placement attendance records directly in placement_attendance table.
     """
     clean_cid = str(class_id or "").strip().upper()
     if clean_cid.isdigit():
@@ -461,40 +649,68 @@ async def get_sql_daily_attendance_for_edit(
         cls_stmt = select(ClassRoom.id).where(ClassRoom.class_code == clean_cid)
     c_pk = (await db.execute(cls_stmt)).scalar_one_or_none()
     if not c_pk:
-        return []
+        return {"status": "error", "message": f"Class '{clean_cid}' not found."}
 
     target_date = parse_date_str(date_str) or date.today()
     hour_val = (hour or "DAY").strip().upper()
 
-    # Get active students
-    st_stmt = select(Student).where(and_(Student.class_id == c_pk, Student.status == "ACTIVE")).order_by(Student.reg_no)
-    students = (await db.execute(st_stmt)).scalars().all()
-    if not students:
-        return []
+    if not attendance_map:
+        return {"status": "error", "message": "Attendance map cannot be empty."}
 
-    # Check existing session
-    sess_stmt = select(AttendanceSession.id).where(
+    # Resolve students by reg_no
+    stu_stmt = select(Student.id, Student.reg_no).where(and_(Student.class_id == c_pk, Student.status == "ACTIVE"))
+    stu_rows = (await db.execute(stu_stmt)).all()
+    reg_to_id = {rn.strip().upper(): sid for sid, rn in stu_rows}
+
+    # Fetch existing placement records for this class & date
+    pl_q = select(PlacementAttendance).where(
         and_(
-            AttendanceSession.class_id == c_pk,
-            AttendanceSession.session_date == target_date,
-            AttendanceSession.slot_hour == hour_val
+            PlacementAttendance.class_id == c_pk,
+            PlacementAttendance.attendance_date == target_date
         )
     )
-    sess_id = (await db.execute(sess_stmt)).scalar_one_or_none()
+    if hour_val and hour_val != "DAY":
+        pl_q = pl_q.where(func.upper(PlacementAttendance.slot_type) == hour_val)
 
-    status_map = {}
-    if sess_id:
-        rec_stmt = select(AttendanceRecord.student_id, AttendanceRecord.status).where(AttendanceRecord.session_id == sess_id)
-        status_map = {sid: st for sid, st in (await db.execute(rec_stmt)).all()}
+    existing_recs = (await db.execute(pl_q)).scalars().all()
+    existing_by_student = {r.student_id: r for r in existing_recs}
 
-    return [
-        {
-            "RegNo": s.reg_no,
-            "Name": s.name,
-            "Status": status_map.get(s.id, "P") if sess_id else "P"
-        }
-        for s in students
-    ]
+    adm_uid = int(admin_id) if str(admin_id).isdigit() else None
+    updated_count = 0
+    inserted_count = 0
+
+    for reg_no, st_val in attendance_map.items():
+        clean_rn = str(reg_no).strip().upper()
+        s_id = reg_to_id.get(clean_rn)
+        if not s_id:
+            continue
+        new_st = st_val.strip().upper() if st_val.strip().upper() in ("P", "A", "OD") else "P"
+
+        if s_id in existing_by_student:
+            rec = existing_by_student[s_id]
+            rec.status = new_st
+            if adm_uid:
+                rec.faculty_id = adm_uid
+            updated_count += 1
+        else:
+            new_rec = PlacementAttendance(
+                student_id=s_id,
+                class_id=c_pk,
+                faculty_id=adm_uid,
+                attendance_date=target_date,
+                slot_type=hour_val,
+                training_topic="Placement Training",
+                status=new_st,
+                remarks=f"Modified by Admin {admin_id}"
+            )
+            db.add(new_rec)
+            inserted_count += 1
+
+    await db.commit()
+    return {
+        "status": "success",
+        "message": f"Placement attendance for {clean_cid} ({target_date}) updated successfully. ({updated_count} updated, {inserted_count} added)"
+    }
 
 
 async def update_sql_daily_attendance(
@@ -698,7 +914,7 @@ async def get_sql_date_attendance_overview(db: AsyncSession, date_str: str) -> D
             "subject_name": sub_name or "",
             "faculty_id": str(s.faculty_id or ""),
             "faculty_name": fac_name or "Faculty",
-            "timestamp": s.created_at.strftime("%H:%M:%S") if s.created_at else "",
+            "timestamp": format_ist_timestamp(s.created_at),
             "present": p_cnt,
             "absent": a_cnt,
             "on_duty": od_cnt,
@@ -1155,7 +1371,7 @@ async def get_placement_attendance_overview(
             "subject_name": topic or "Placement Training",
             "faculty_id": str(fid or ""),
             "faculty_name": fac_name,
-            "timestamp": c_at.strftime("%H:%M:%S") if c_at else "",
+            "timestamp": format_ist_timestamp(c_at),
             "present": p_cnt or 0,
             "absent": a_cnt or 0,
             "on_duty": od_cnt or 0,

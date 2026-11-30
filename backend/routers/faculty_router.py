@@ -28,12 +28,12 @@ HOUR_LABELS = {
 
 # Dedicated Multi-Slot Placement Training Sessions
 PLACEMENT_SLOTS = [
-    {"value": "training_classes", "label": "📚 Training Classes"},
-    {"value": "technical_assessment", "label": "📝 Technical Assessment"},
-    {"value": "leetcode_hackerrank", "label": "💻 LeetCode / HackerRank Test"},
-    {"value": "mock_interview", "label": "🎙️ Mock Interview"},
-    {"value": "gd_session", "label": "🗣️ GD Session"},
-    {"value": "placement_meets", "label": "🤝 Placement Meets"},
+    {"value": "training_classes", "label": "Training Classes"},
+    {"value": "technical_assessment", "label": "Technical Assessment"},
+    {"value": "leetcode_hackerrank", "label": "LeetCode / HackerRank Test"},
+    {"value": "mock_interview", "label": "Mock Interview"},
+    {"value": "gd_session", "label": "GD Session"},
+    {"value": "placement_meets", "label": "Placement Meets"},
 ]
 PLACEMENT_SLOT_KEYS = {s["value"]: s["label"] for s in PLACEMENT_SLOTS}
 PLACEMENT_SLOT_ALIASES = {
@@ -274,9 +274,9 @@ async def submit_attendance(
 
     if is_placement_user(current_user):
         # ── PLACEMENT ATTENDANCE ROUTE (Single-Query Atomic CTE) ─────────────
-        slot_key = normalize_placement_slot(body.hour)
-        slot_label = PLACEMENT_SLOT_KEYS.get(slot_key, "Training Classes")
-        topic = body.subject_id if (body.subject_id and body.subject_id != "PLC-TECH") else slot_label
+        slot_key = normalize_placement_slot(body.hour) if (body.hour and body.hour != "DAY") else "DAY"
+        topic = body.subject_id if (body.subject_id and body.subject_id != "PLC-TECH") else "Placement Training"
+        slot_label = topic if topic != "Placement Training" else slot_key
 
         params.update({
             "slot_type": slot_key,
@@ -298,7 +298,7 @@ async def submit_attendance(
             SELECT id FROM placement_attendance 
             WHERE class_id = (SELECT id FROM target_class)
               AND attendance_date = :today_date
-              AND slot_type = :slot_type
+              AND (training_topic = :topic OR (:slot_type != 'DAY' AND slot_type = :slot_type))
             LIMIT 1
         ),
         ins_records AS (
@@ -462,12 +462,16 @@ async def check_slot(
         cid = (await db.execute(cls_stmt)).scalar_one_or_none()
         if cid:
             if is_placement_user(current_user):
-                slot_key = normalize_placement_slot(hour)
+                slot_key = normalize_placement_slot(hour) if (hour and hour != "DAY") else "DAY"
                 chk_stmt = select(PlacementAttendance.id).where(
                     and_(
                         PlacementAttendance.class_id == cid,
                         PlacementAttendance.attendance_date == today_date,
-                        PlacementAttendance.slot_type == slot_key
+                        or_(
+                            PlacementAttendance.training_topic == subject_id,
+                            and_(slot_key != "DAY", PlacementAttendance.slot_type == slot_key),
+                            and_(hour != "DAY", PlacementAttendance.slot_type == hour)
+                        )
                     )
                 )
             else:

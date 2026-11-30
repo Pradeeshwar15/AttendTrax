@@ -222,20 +222,6 @@
                   <option value="">— Select Subject —</option>
                 </select>
               </div>
-              <div class="form-group hidden" id="placement-slot-group">
-                <label class="form-label" for="sel-placement-slot" style="font-weight:700;color:#065f46;display:flex;align-items:center;gap:0.4rem;">
-                  Training Activity / Slot
-                </label>
-                <select id="sel-placement-slot" class="form-control" style="font-weight:600;border-color:#059669;background:#f0fdf4;">
-                  <option value="training_classes">Training Classes</option>
-                  <option value="technical_assessment">Technical Assessment</option>
-                  <option value="leetcode_hackerrank">LeetCode / HackerRank Test</option>
-                  <option value="mock_interview">Mock Interview</option>
-                  <option value="gd_session">GD Session</option>
-                  <option value="placement_meets">Placement Meets</option>
-                </select>
-                <small class="text-muted" style="font-size:0.75rem;margin-top:0.25rem;display:block;">Recorded directly into dedicated Supabase table: <code>placement_attendance</code></small>
-              </div>
               <button type="submit" id="load-students-btn" class="btn btn-primary" disabled>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
                 Load Students for Today
@@ -1018,12 +1004,10 @@ function initPlacementMode() {
   if (isPlacementUser()) {
     const banner = document.getElementById('placement-mode-banner');
     if (banner) banner.classList.remove('hidden');
-    const slotGroup = document.getElementById('placement-slot-group');
-    if (slotGroup) slotGroup.classList.remove('hidden');
     const subjGroup = document.getElementById('academic-subject-group');
     if (subjGroup) subjGroup.classList.remove('hidden');
     const subjLbl = document.getElementById('subject-select-label');
-    if (subjLbl) subjLbl.textContent = 'Training Subject (Placement Department)';
+    if (subjLbl) subjLbl.textContent = 'Placement Subject';
     const tb = document.getElementById('today-badge');
     if (tb) {
       tb.textContent = 'Placement Session';
@@ -1034,8 +1018,6 @@ function initPlacementMode() {
     const entryTitle = document.querySelector('#section-mark h3');
     if (entryTitle) entryTitle.textContent = 'Placement & Training Attendance Entry';
   } else {
-    const slotGroup = document.getElementById('placement-slot-group');
-    if (slotGroup) slotGroup.classList.add('hidden');
     const subjGroup = document.getElementById('academic-subject-group');
     if (subjGroup) subjGroup.classList.remove('hidden');
     const subjLbl = document.getElementById('subject-select-label');
@@ -1126,10 +1108,6 @@ document.getElementById('sel-class').addEventListener('change', async function()
   }
 });
 
-document.getElementById('sel-placement-slot')?.addEventListener('change', () => {
-  resetMarkSection();
-});
-
 document.getElementById('sel-subject')?.addEventListener('change', () => {
   resetMarkSection();
   updateLoadButtonState();
@@ -1142,9 +1120,7 @@ document.getElementById('selection-form').addEventListener('submit', async (e) =
   const subjSel   = document.getElementById('sel-subject');
   const subjVal   = subjSel?.value || '';
   const subjText  = subjSel?.selectedOptions[0]?.text || '';
-  const slotSel   = document.getElementById('sel-placement-slot');
-  const slotVal   = isPlacementUser() ? (slotSel?.value || 'training_classes') : 'DAY';
-  const slotLabel = isPlacementUser() ? (slotSel?.selectedOptions[0]?.text || 'Training Slot') : 'Class';
+  const slotVal   = 'DAY';
 
   if (!classId || !subjVal) {
     showToast('Please select both a Class and a Subject before loading students.', 'warning');
@@ -1153,11 +1129,12 @@ document.getElementById('selection-form').addEventListener('submit', async (e) =
 
   showLoader(true);
   try {
-    const check = await api.get(`/faculty/attendance/check?class_id=${classId}&subject_id=${encodeURIComponent(subjVal)}&hour=${slotVal}`);
+    const checkSubj = isPlacementUser() ? (subjText || subjVal) : subjVal;
+    const check = await api.get(`/faculty/attendance/check?class_id=${encodeURIComponent(classId)}&subject_id=${encodeURIComponent(checkSubj)}&hour=${slotVal}`);
     const alertEl = document.getElementById('already-submitted-alert');
     if (alertEl) {
       alertEl.textContent = isPlacementUser()
-        ? `Placement Training attendance for ${slotLabel} (${subjText}) has already been recorded for this class today.`
+        ? `Placement Training attendance for ${subjText} has already been recorded for this class today.`
         : 'Daily attendance for this Class has already been submitted today and cannot be modified.';
       alertEl.classList.toggle('hidden', !check.already_submitted);
     }
@@ -1257,11 +1234,8 @@ document.getElementById('submit-attendance-btn').addEventListener('click', async
   const subjVal = subjSel?.value || '';
   const subjText = subjSel?.selectedOptions[0]?.text || '';
 
-  const slotSel = document.getElementById('sel-placement-slot');
-  const slotVal = isPlacementUser() ? (slotSel?.value || 'training_classes') : 'DAY';
-  const slotLabel = isPlacementUser() ? (slotSel?.selectedOptions[0]?.text || 'Training Classes') : '';
-
-  const submissionSubj = isPlacementUser() ? (subjText || subjVal || slotLabel) : subjVal;
+  const slotVal = 'DAY';
+  const submissionSubj = isPlacementUser() ? (subjText || subjVal) : subjVal;
 
   const attendanceRows = [];
   document.querySelectorAll('#students-tbody .attendance-chip-group').forEach(group => {

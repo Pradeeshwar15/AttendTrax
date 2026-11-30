@@ -24,6 +24,8 @@ from services.sql_analytics import (
     get_sql_class_matrix,
     get_sql_daily_attendance_for_edit,
     update_sql_daily_attendance,
+    get_sql_placement_daily_attendance_for_edit,
+    update_sql_placement_daily_attendance,
     get_sql_date_attendance_overview,
     get_sql_daily_status_students,
     get_ist_today_str,
@@ -1286,24 +1288,44 @@ async def _get_dept_analytics_metrics(dept_code: str, db: Optional[AsyncSession]
     return trend, status_dist
 
 
+def _matches_class_dept(c: dict, dept_code: str) -> bool:
+    dept = _normalize_dept_code(dept_code)
+    if not dept or dept in ("ALL", "PLACEMENT"):
+        return True
+    c_dept = _normalize_dept_code(c.get("department") or "")
+    if c_dept and c_dept == dept:
+        return True
+    if c_dept and c_dept != dept:
+        return False
+    cid = str(c.get("class_id") or c.get("ClassID") or "").upper().replace(" ", "").replace("_", "").replace("-", "")
+    return cid.startswith(dept) or dept in cid
+
+
 async def _filter_analytics_by_dept(raw_data: dict, dept_code: str, db: AsyncSession) -> dict:
     dept = _normalize_dept_code(dept_code)
     if dept == "ALL" or not dept:
         return raw_data
 
-    filtered_classes = [c for c in raw_data.get("class_stats", []) if _matches_dept(c.get("class_id") or c.get("ClassID", ""), dept)]
-    filtered_defaulters = [d for d in raw_data.get("defaulters", []) if _matches_dept(d.get("class_id") or d.get("ClassID", ""), dept)]
-    filtered_section_summaries = [s for s in raw_data.get("section_summaries", []) if _matches_dept(s.get("class_id") or s.get("SectionID") or s.get("ClassID", ""), dept)]
+    filtered_classes = [c for c in raw_data.get("class_stats", []) if _matches_class_dept(c, dept)]
+    filtered_class_ids = {str(c.get("class_id") or c.get("ClassID", "")).upper() for c in filtered_classes}
+    filtered_defaulters = [
+        d for d in raw_data.get("defaulters", [])
+        if str(d.get("class_id") or d.get("ClassID", "")).upper() in filtered_class_ids or _matches_dept(d.get("class_id") or d.get("ClassID", ""), dept)
+    ]
+    filtered_section_summaries = [
+        s for s in raw_data.get("section_summaries", [])
+        if str(s.get("class_id") or s.get("SectionID") or s.get("ClassID", "")).upper() in filtered_class_ids or _matches_dept(s.get("class_id") or s.get("SectionID") or s.get("ClassID", ""), dept)
+    ]
 
     total_students = sum(c.get("student_count", 0) or c.get("Enrolled", 0) for c in filtered_classes)
-    total_attended = sum(c.get("attended", 0) or (c.get("Present", 0) + c.get("OD", 0)) for c in filtered_classes)
-    total_sessions = sum(c.get("total", 0) or (c.get("Present", 0) + c.get("Absent", 0) + c.get("OD", 0)) for c in filtered_classes)
+    total_attended = sum(c.get("attended", 0) or c.get("attended_hours", 0) or (c.get("Present", 0) + c.get("OD", 0)) for c in filtered_classes)
+    total_sessions = sum(c.get("total", 0) or c.get("total_hours", 0) or (c.get("Present", 0) + c.get("Absent", 0) + c.get("OD", 0)) for c in filtered_classes)
     overall_pct = round((total_attended / total_sessions * 100), 1) if total_sessions > 0 else 0.0
 
-    today_pres = sum(c.get("today_present", 0) for c in filtered_classes)
-    today_abs = sum(c.get("today_absent", 0) for c in filtered_classes)
-    today_od = sum(c.get("today_od", 0) for c in filtered_classes)
-    today_tot = sum(c.get("today_total", 0) for c in filtered_classes)
+    today_pres = sum(c.get("today_present", 0) or (c.get("today", {}).get("present", 0) if isinstance(c.get("today"), dict) else 0) for c in filtered_classes)
+    today_abs = sum(c.get("today_absent", 0) or (c.get("today", {}).get("absent", 0) if isinstance(c.get("today"), dict) else 0) for c in filtered_classes)
+    today_od = sum(c.get("today_od", 0) or (c.get("today", {}).get("on_duty", 0) if isinstance(c.get("today"), dict) else 0) for c in filtered_classes)
+    today_tot = sum(c.get("today_total", 0) or (c.get("today", {}).get("total", 0) if isinstance(c.get("today"), dict) else 0) for c in filtered_classes)
     today_pct = round(((today_pres + today_od) / today_tot * 100), 1) if today_tot > 0 else 0.0
     today_dict = {
         "present": today_pres,
@@ -1354,10 +1376,13 @@ async def get_analytics(
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
 
     # ═════════════════════════════════════════════════════════════════════════
-    # STRICT SANDBOX: Placement HOD views ONLY placement_attendance table
+    # STRICT SANDBOX: Placement HOD views placement_attendance table (filterable by dept)
     # ═════════════════════════════════════════════════════════════════════════
     if is_placement:
-        return await compute_placement_admin_analytics(db)
+        placement_data = await compute_placement_admin_analytics(db)
+        if department_code and department_code.upper() not in ("ALL", "PLACEMENT", ""):
+            return await _filter_analytics_by_dept(placement_data, department_code, db=db)
+        return placement_data
 
     # All academic admins and HODs view ONLY academic attendance
     raw_data = await _get_cached_analytics(db, bypass=bypass)
@@ -1681,9 +1706,23 @@ async def get_daily_attendance(
 ):
     """Retrieve students and their existing attendance status for viewing/modifying."""
     user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    hod_dept = _resolve_hod_dept_code(current_user) if user_role == "DEPT_ADMIN" else ""
+    user_dept = str(current_user.get("department_code") or "").upper()
+    username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
+    is_placement = (
+        hod_dept == "PLACEMENT"
+        or user_dept == "PLACEMENT"
+        or "placement" in username
+        or subject_id == "PLACEMENT"
+        or str(subject_id or "").upper().startswith("TPC")
+        or str(subject_id or "").upper().startswith("PLC")
+        or str(hour or "").upper() in ("TRAINING_CLASSES", "TECHNICAL_ASSESSMENT", "LEETCODE_HACKERRANK", "MOCK_INTERVIEW", "GD_SESSION", "PLACEMENT_MEETS", "FULL_DAY", "FORENOON", "AFTERNOON")
+    )
+    if is_placement:
+        return await get_sql_placement_daily_attendance_for_edit(db, class_id, date, hour, subject_id)
+
     if user_role == "DEPT_ADMIN":
-        hod_dept = _resolve_hod_dept_code(current_user)
-        if hod_dept != "PLACEMENT" and not _matches_dept(class_id, hod_dept):
+        if hod_dept and hod_dept != "PLACEMENT" and not _matches_dept(class_id, hod_dept):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Access denied: HOD of {hod_dept} cannot view daily attendance for {class_id} (outside your department)."
@@ -1699,16 +1738,38 @@ async def modify_daily_attendance(
 ):
     """Admin endpoint to modify and resubmit attendance for any date/class/subject."""
     user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    hod_dept = _resolve_hod_dept_code(current_user) if user_role == "DEPT_ADMIN" else ""
+    user_dept = str(current_user.get("department_code") or "").upper()
+    username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
+    is_placement = (
+        hod_dept == "PLACEMENT"
+        or user_dept == "PLACEMENT"
+        or "placement" in username
+        or body.subject_id == "PLACEMENT"
+        or str(body.subject_id or "").upper().startswith("TPC")
+        or str(body.subject_id or "").upper().startswith("PLC")
+        or str(body.hour or "").upper() in ("TRAINING_CLASSES", "TECHNICAL_ASSESSMENT", "LEETCODE_HACKERRANK", "MOCK_INTERVIEW", "GD_SESSION", "PLACEMENT_MEETS", "FULL_DAY", "FORENOON", "AFTERNOON")
+    )
+    admin_id = str(current_user.get("UserID", "admin"))
+    att_map = {e.reg_no.strip(): e.status.upper() for e in body.attendance}
+    _ADMIN_ANALYTICS_CACHE.clear()
+
+    if is_placement:
+        return await update_sql_placement_daily_attendance(
+            db=db,
+            class_id=body.class_id,
+            date_str=body.date,
+            hour=body.hour,
+            admin_id=admin_id,
+            attendance_map=att_map
+        )
+
     if user_role == "DEPT_ADMIN":
-        hod_dept = _resolve_hod_dept_code(current_user)
-        if hod_dept != "PLACEMENT" and not _matches_dept(body.class_id, hod_dept):
+        if hod_dept and hod_dept != "PLACEMENT" and not _matches_dept(body.class_id, hod_dept):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Access denied: HOD of {hod_dept} cannot modify attendance for {body.class_id} (outside your department)."
             )
-    admin_id = str(current_user.get("UserID", "admin"))
-    att_map = {e.reg_no.strip(): e.status.upper() for e in body.attendance}
-    _ADMIN_ANALYTICS_CACHE.clear()
     return await update_sql_daily_attendance(
         db=db,
         class_id=body.class_id,
