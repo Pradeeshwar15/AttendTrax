@@ -5,7 +5,7 @@ import re
 import time
 import uuid
 from datetime import date, datetime
-from typing import List, Optional
+from typing import List, Optional, Dict, Any, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, status
 from fastapi.responses import Response
@@ -1197,7 +1197,7 @@ async def delete_user(
 # ─────────────────────────────────────────────────────────────────────────────
 _ADMIN_ANALYTICS_CACHE = {}
 _ADMIN_ANALYTICS_CACHE_TTL = 20.0
-_DEPT_ANALYTICS_CACHE: Dict[str, tuple] = {}
+_DEPT_ANALYTICS_CACHE = {}
 _DEPT_ANALYTICS_CACHE_TTL = 30.0
 
 
