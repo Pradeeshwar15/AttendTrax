@@ -36,15 +36,15 @@ app = FastAPI(
 
 def _render_keep_alive():
     """
-    Background daemon that pings the Render service every 9 minutes (540s)
+    Background daemon that pings the Render service every 6 minutes (360s)
     to prevent free-tier cloud containers from entering idle hibernation.
-    Automatically detects RENDER_EXTERNAL_URL if running on Render cloud.
+    Sends public HTTPS requests through Render's external proxy so traffic is counted.
     """
     time.sleep(30)  # Initial grace period after startup
     while True:
         try:
-            render_url = os.getenv("RENDER_EXTERNAL_URL")
-            target_url = f"{render_url.rstrip('/')}/health" if render_url else "http://127.0.0.1:8000/health"
+            render_url = os.getenv("RENDER_EXTERNAL_URL") or "https://attendtrax-api.onrender.com"
+            target_url = f"{render_url.rstrip('/')}/health"
             req = urllib.request.Request(
                 target_url,
                 headers={"User-Agent": "AttendTrax-KeepAlive/1.0"}
@@ -53,7 +53,7 @@ def _render_keep_alive():
                 logger.info(f"[KeepAlive] Health ping successful ({target_url}): {resp.status}")
         except Exception as e:
             logger.debug(f"[KeepAlive] Ping exception: {e}")
-        time.sleep(540)  # Ping every 9 minutes (Render idle threshold is 15 minutes)
+        time.sleep(360)  # Ping every 6 minutes (Render idle threshold is 15 minutes)
 
 @app.on_event("startup")
 async def startup_event():
