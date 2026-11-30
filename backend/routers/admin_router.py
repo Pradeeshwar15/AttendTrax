@@ -3222,10 +3222,18 @@ async def import_subjects(
     classes = (await db.execute(stmt_classes)).scalars().all()
     class_map = {c.class_code.upper(): c for c in classes}
 
+    stmt_fac = select(Faculty.id, Faculty.faculty_code, User.username).join(User, Faculty.user_id == User.id)
+    fac_rows = (await db.execute(stmt_fac)).all()
+    fac_map = {}
+    for fid, fcode, uname in fac_rows:
+        if fcode: fac_map[str(fcode).strip().lower()] = fid
+        if uname: fac_map[str(uname).strip().lower()] = fid
+
     stmt_subs = select(Subject)
-    existing_subs = {(s.subject_code.upper(), s.class_id) for s in (await db.execute(stmt_subs)).scalars().all()}
+    existing_subs = {s.subject_code.upper(): s for s in (await db.execute(stmt_subs)).scalars().all()}
 
     subjects_to_add = []
+    allocations_to_add = []
     errors = []
     skipped = 0
 
@@ -3247,18 +3255,30 @@ async def import_subjects(
             errors.append(f"Row {row_num}: Class '{class_code}' does not exist.")
             continue
 
-        if (subject_id, cls_obj.id) in existing_subs:
+        sub_obj = existing_subs.get(subject_id)
+        if sub_obj:
+            sub_obj.subject_name = subject_name
+            sub_obj.department_id = cls_obj.department_id
+            sub_obj.semester = cls_obj.semester or 1
+            sub_obj.is_active = True
             skipped += 1
-            continue
+        else:
+            sub_obj = Subject(
+                subject_code=subject_id,
+                subject_name=subject_name,
+                department_id=cls_obj.department_id,
+                semester=cls_obj.semester or 1,
+                subject_type="THEORY",
+                is_active=True
+            )
+            db.add(sub_obj)
+            existing_subs[subject_id] = sub_obj
+            subjects_to_add.append(sub_obj)
 
-        existing_subs.add((subject_id, cls_obj.id))
-        subjects_to_add.append(Subject(
-            subject_code=subject_id,
-            subject_name=subject_name,
-            class_id=cls_obj.id,
-            department_id=cls_obj.department_id,
-            status="ACTIVE"
-        ))
+        if faculty_id:
+            fac_pk = fac_map.get(faculty_id.lower())
+            if fac_pk:
+                allocations_to_add.append((fac_pk, sub_obj, cls_obj.id, cls_obj.semester or 1))
 
     if errors:
         raise HTTPException(
@@ -3266,13 +3286,22 @@ async def import_subjects(
             detail={"message": "Errors found in subjects file:", "errors": errors[:20]},
         )
 
-    if subjects_to_add:
-        db.add_all(subjects_to_add)
+    if subjects_to_add or allocations_to_add:
+        await db.flush()
+        for fac_pk, sub_ref, cid, sem in allocations_to_add:
+            alloc = FacultyAllocation(
+                faculty_id=fac_pk,
+                subject_id=sub_ref.id,
+                class_id=cid,
+                academic_year="2026-2027",
+                semester=sem
+            )
+            db.add(alloc)
         await db.commit()
         _ADMIN_ANALYTICS_CACHE.clear()
 
     return {
-        "message": f"Subjects import complete. {len(subjects_to_add)} subject(s) added successfully, {skipped} skipped.",
+        "message": f"Subjects import complete. {len(subjects_to_add)} subject(s) added successfully, {skipped} updated/skipped.",
         "inserted": len(subjects_to_add),
         "skipped": skipped,
         "total": len(subjects_to_add) + skipped,

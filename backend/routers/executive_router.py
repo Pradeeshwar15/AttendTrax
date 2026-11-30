@@ -1301,21 +1301,24 @@ async def executive_export_all_institutional_data(
         select(
             Subject.subject_code,
             Subject.subject_name,
-            ClassRoom.class_code.label("class_id"),
             Department.code.label("department"),
-            Subject.status
+            Subject.semester,
+            Subject.subject_type,
+            Subject.is_active
         )
-        .outerjoin(ClassRoom, Subject.class_id == ClassRoom.id)
-        .outerjoin(Department, Subject.department_id == Department.id)
-        .order_by(Department.code, ClassRoom.class_code, Subject.subject_code)
+        .join(Department, Subject.department_id == Department.id)
+        .order_by(Department.code, Subject.semester, Subject.subject_code)
     )
     sub_rows = (await db.execute(sub_stmt)).all()
 
     sub_buf = io.StringIO()
     sub_writer = csv.writer(sub_buf)
-    sub_writer.writerow(["Subject Code", "Subject Name", "Class ID", "Department", "Status"])
+    sub_writer.writerow(["Subject Code", "Subject Name", "Department", "Semester", "Type", "Status"])
     for r in sub_rows:
-        sub_writer.writerow([r.subject_code, r.subject_name, r.class_id or "", r.department or "", r.status])
+        sub_writer.writerow([
+            r.subject_code, r.subject_name, r.department, r.semester,
+            r.subject_type, "ACTIVE" if r.is_active else "INACTIVE"
+        ])
     sub_csv = sub_buf.getvalue()
 
     # 5. Export Departments Master
@@ -1332,30 +1335,30 @@ async def executive_export_all_institutional_data(
     # 6. Export Leaves Audit Trail
     leave_buf = io.StringIO()
     leave_writer = csv.writer(leave_buf)
-    leave_writer.writerow(["Leave ID", "Applicant Type", "Identifier", "Name", "Leave Type", "Start Date", "End Date", "Reason", "Status", "Docket Number"])
+    leave_writer.writerow(["Leave ID", "Applicant Type", "Identifier", "Name", "Leave Category / Type", "Start Date", "End Date", "Reason", "Final Status", "Scope / Residence"])
 
     fl_stmt = (
         select(
             FacultyLeave.id,
             Faculty.faculty_code,
             User.full_name,
-            FacultyLeave.leave_type,
+            FacultyLeave.leave_category,
+            FacultyLeave.session_scope,
             FacultyLeave.start_date,
             FacultyLeave.end_date,
             FacultyLeave.reason,
-            FacultyLeave.status,
-            FacultyLeave.docket_number
+            FacultyLeave.final_status
         )
-        .join(Faculty, FacultyLeave.faculty_id == Faculty.id)
-        .join(User, Faculty.user_id == User.id)
+        .join(User, FacultyLeave.faculty_id == User.id)
+        .outerjoin(Faculty, Faculty.user_id == User.id)
         .order_by(FacultyLeave.created_at.desc())
         .limit(1000)
     )
     fl_rows = (await db.execute(fl_stmt)).all()
     for r in fl_rows:
         leave_writer.writerow([
-            r.id, "FACULTY", r.faculty_code, r.full_name, r.leave_type,
-            str(r.start_date), str(r.end_date), r.reason or "", r.status, r.docket_number or ""
+            r.id, "FACULTY", r.faculty_code or "", r.full_name, r.leave_category,
+            str(r.start_date), str(r.end_date), r.reason or "", r.final_status, r.session_scope or ""
         ])
 
     sl_stmt = (
@@ -1364,11 +1367,11 @@ async def executive_export_all_institutional_data(
             Student.reg_no,
             Student.name,
             StudentLeave.leave_type,
+            StudentLeave.residence_type,
             StudentLeave.start_date,
             StudentLeave.end_date,
             StudentLeave.reason,
-            StudentLeave.status,
-            StudentLeave.docket_number
+            StudentLeave.final_status
         )
         .join(Student, StudentLeave.student_id == Student.id)
         .order_by(StudentLeave.created_at.desc())
@@ -1378,7 +1381,7 @@ async def executive_export_all_institutional_data(
     for r in sl_rows:
         leave_writer.writerow([
             r.id, "STUDENT", r.reg_no, r.name, r.leave_type,
-            str(r.start_date), str(r.end_date), r.reason or "", r.status, r.docket_number or ""
+            str(r.start_date), str(r.end_date), r.reason or "", r.final_status, r.residence_type or ""
         ])
     leaves_csv = leave_buf.getvalue()
 
