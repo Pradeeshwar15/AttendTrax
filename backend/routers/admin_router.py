@@ -1197,6 +1197,8 @@ async def delete_user(
 # ─────────────────────────────────────────────────────────────────────────────
 _ADMIN_ANALYTICS_CACHE = {}
 _ADMIN_ANALYTICS_CACHE_TTL = 20.0
+_DEPT_ANALYTICS_CACHE: Dict[str, tuple] = {}
+_DEPT_ANALYTICS_CACHE_TTL = 30.0
 
 
 async def _get_cached_analytics(db: AsyncSession, bypass: bool = False):
@@ -1221,12 +1223,18 @@ def _matches_dept(class_id: str, dept_code: str) -> bool:
 async def _get_dept_analytics_metrics(dept_code: str, db: Optional[AsyncSession] = None) -> tuple[list, dict]:
     """
     Computes isolated 14-day Daily Attendance Rate Trend and Overall Status Distribution
-    specifically for the given department code.
+    specifically for the given department code with in-memory caching.
     If no records exist, returns ([], {}).
     """
     dept = _normalize_dept_code(dept_code)
     if not dept or dept in ("ALL", "PLACEMENT"):
         return None, None
+
+    now = time.time()
+    if dept in _DEPT_ANALYTICS_CACHE:
+        c_ts, c_trend, c_dist = _DEPT_ANALYTICS_CACHE[dept]
+        if now - c_ts < _DEPT_ANALYTICS_CACHE_TTL:
+            return c_trend, c_dist
 
     trend = []
     status_dist = {}
@@ -1248,8 +1256,7 @@ async def _get_dept_analytics_metrics(dept_code: str, db: Optional[AsyncSession]
                 .where(
                     or_(
                         Department.code == dept,
-                        Department.name.ilike(f"%{dept}%"),
-                        ClassRoom.class_code.ilike(f"{dept}%")
+                        ClassRoom.class_code.startswith(dept)
                     )
                 )
                 .group_by(AttendanceSession.session_date)
@@ -1281,10 +1288,12 @@ async def _get_dept_analytics_metrics(dept_code: str, db: Optional[AsyncSession]
                         "absent": tot_abs,
                         "on_duty": tot_od
                     }
+                _DEPT_ANALYTICS_CACHE[dept] = (now, trend, status_dist)
                 return trend, status_dist
         except Exception as exc:
             print(f"[Analytics Dept Query Warning] {exc}")
 
+    _DEPT_ANALYTICS_CACHE[dept] = (now, trend, status_dist)
     return trend, status_dist
 
 
@@ -1483,7 +1492,7 @@ async def student_report(
             AttendanceSession.session_date,
             AttendanceSession.slot_hour,
             Subject.subject_code,
-            Subject.name.label("subject_name")
+            Subject.subject_name.label("subject_name")
         )
         .join(AttendanceSession, AttendanceRecord.session_id == AttendanceSession.id)
         .outerjoin(Subject, AttendanceSession.subject_id == Subject.id)

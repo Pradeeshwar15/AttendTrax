@@ -532,6 +532,12 @@
         </span>
         System Maintenance
       </div>
+      <div class="nav-item" data-section="password" id="nav-password">
+        <span class="nav-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </span>
+        Change Password
+      </div>
       <div class="nav-item" data-section="about" id="nav-about">
         <span class="nav-icon">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
@@ -2351,6 +2357,52 @@
         </div>
       </section>
 
+      <!-- ══════════════════ CHANGE PASSWORD ══════════════════ -->
+      <section class="section" id="section-password">
+        <div class="card" style="max-width:560px;margin:1.5rem auto;background:#fff;border-radius:12px;border:1px solid var(--border-color);box-shadow:0 1px 3px rgba(0,0,0,0.06);">
+          <div class="card-header" style="padding:1.25rem 1.5rem;border-bottom:1px solid var(--border-color);display:flex;align-items:center;gap:0.75rem;">
+            <div style="width:38px;height:38px;border-radius:8px;background:rgba(79,70,229,0.1);display:flex;align-items:center;justify-content:center;color:var(--primary);">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </div>
+            <div>
+              <h3 style="font-size:1.1rem;font-weight:700;color:var(--gray-900);margin:0;">Change Account Password</h3>
+              <p class="text-xs text-muted" style="margin-top:0.2rem;" id="password-user-display">Update your departmental login password</p>
+            </div>
+          </div>
+          <div class="card-body" style="padding:1.5rem;">
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:0.75rem 1rem;margin-bottom:1.25rem;display:flex;align-items:center;gap:0.5rem;">
+              <span class="tag tag-dept" id="password-logged-user" style="font-size:0.8rem;font-family:monospace;font-weight:700;">HOD Account</span>
+              <span class="text-xs text-muted">Use a strong password with at least 6 characters.</span>
+            </div>
+            <form id="hod-password-form" class="form-stack" style="display:flex;flex-direction:column;gap:1.15rem;">
+              <div class="form-group">
+                <label class="form-label" for="hod-new-password" style="font-weight:600;font-size:0.85rem;color:var(--gray-700);">New Password</label>
+                <div style="position:relative;">
+                  <input type="password" id="hod-new-password" class="form-control" required placeholder="Enter new password (min. 6 characters)" style="padding-right:40px;" />
+                  <button type="button" class="pwd-toggle" onclick="toggleAdminPwd('hod-new-password', this)" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:#64748b;" aria-label="Toggle password visibility">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="hod-confirm-password" style="font-weight:600;font-size:0.85rem;color:var(--gray-700);">Confirm Password</label>
+                <div style="position:relative;">
+                  <input type="password" id="hod-confirm-password" class="form-control" required placeholder="Re-enter new password" style="padding-right:40px;" />
+                  <button type="button" class="pwd-toggle" onclick="toggleAdminPwd('hod-confirm-password', this)" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:#64748b;" aria-label="Toggle password visibility">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                  </button>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:0.75rem;margin-top:0.5rem;">
+                <button type="submit" id="hod-change-pwd-btn" class="btn btn-primary" style="font-weight:600;padding:0.6rem 1.4rem;">
+                  Update Password
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
       <!-- ══════════════════ ABOUT US ══════════════════ -->
       <section class="section" id="section-about">
         <div class="about-container">
@@ -2687,6 +2739,7 @@ const sectionLoaders = {
   'sanctioned-archive': () => { if (typeof loadSanctionedLeavesArchivePage === 'function') loadSanctionedLeavesArchivePage(); },
   audit:              () => { if (typeof loadExecutiveAuditLogsPage === 'function') loadExecutiveAuditLogsPage(); },
   maintenance:        () => { if (typeof initSystemMaintenanceSection === 'function') initSystemMaintenanceSection(); if (typeof fetchSystemHealthDiagnostics === 'function') fetchSystemHealthDiagnostics(); },
+  password:           () => { if (typeof initChangePasswordSection === 'function') initChangePasswordSection(); },
   about:              () => {},
 };
 const secTitles = {
@@ -2704,6 +2757,7 @@ const secTitles = {
   'sanctioned-archive': 'Officially Sanctioned Leaves & Hard Copy Dockets',
   audit:              'Institutional Security Audit Trail & Ledger',
   maintenance:        'Institutional System Maintenance & Danger Zone',
+  password:           'Change Account Password',
   about:              'About Developers & AttendTrax',
 };
 
@@ -5692,7 +5746,9 @@ function startAutoSync() {
     const activeSection = document.querySelector('.section.active')?.id;
     if (activeSection === 'section-dashboard') {
       try {
-        const data = await api.get('/admin/analytics', { bypassCache: true });
+        const curDept = document.getElementById('global-dept-selector')?.value || 'ALL';
+        const url = (curDept && curDept !== 'ALL') ? `/admin/analytics?department_code=${encodeURIComponent(curDept)}` : '/admin/analytics';
+        const data = await api.get(url);
         if (data) {
           analyticsData = data;
           renderKpis(data);
@@ -5718,7 +5774,7 @@ function startAutoSync() {
         const parts = dateRaw.split('-');
         const dateStr = `${parts[2]}-${parts[1]}-${parts[0]}`;
         try {
-          const res = await api.get(`/admin/attendance/overview?date=${encodeURIComponent(dateStr)}`, { bypassCache: true });
+          const res = await api.get(`/admin/attendance/overview?date=${encodeURIComponent(dateStr)}`);
           currentDailyOverviewData = res;
           renderDailyAttendanceOverview(res);
         } catch (e) {
@@ -5726,7 +5782,7 @@ function startAutoSync() {
         }
       }
     }
-  }, 12000); // Poll every 12 seconds for seamless multi-device updates
+  }, 30000); // Efficient 30s background sync balancing live updates and server resources
 }
 
 // Window focus & visibility auto-refresh
@@ -5973,10 +6029,72 @@ document.getElementById('refresh-all-leave-queues-btn')?.addEventListener('click
 document.getElementById('global-dept-selector')?.addEventListener('change', (e) => {
   const dept = e.target.value;
   showToast(`Filtering institutional dashboards for ${dept} Department...`, 'info', 1500);
-  loadAllLeaveQueues();
-  if (typeof loadDailyActiveFacultyLeaves === 'function') loadDailyActiveFacultyLeaves();
-  loadDashboardAnalytics(dept);
-  if (typeof loadDepartmentReports === 'function') loadDepartmentReports(dept);
+  const activeSection = document.querySelector('.section.active')?.id;
+  if (activeSection === 'section-dashboard') {
+    loadDashboardAnalytics(dept);
+  } else if (activeSection === 'section-leaves' || activeSection === 'section-executive') {
+    loadAllLeaveQueues();
+    if (typeof loadDailyActiveFacultyLeaves === 'function') loadDailyActiveFacultyLeaves();
+  } else if (activeSection === 'section-reports') {
+    if (typeof loadDepartmentReports === 'function') loadDepartmentReports(dept);
+  } else {
+    loadDashboardAnalytics(dept);
+  }
+});
+
+// ── Change Password Feature for HODs & Staff ─────────────────────────────────
+function initChangePasswordSection() {
+  const curUser = (getUsername() || '').toLowerCase();
+  const userRole = (getRole() || '').toUpperCase();
+  const userEl = document.getElementById('password-logged-user');
+  const subEl = document.getElementById('password-user-display');
+  if (userEl) userEl.textContent = `Account: ${curUser || 'HOD Session'} (${userRole})`;
+  if (subEl) subEl.textContent = `Update login credentials for ${curUser || 'your account'}`;
+}
+window.initChangePasswordSection = initChangePasswordSection;
+
+function toggleAdminPwd(inputId, btn) {
+  const inp = document.getElementById(inputId);
+  if (!inp) return;
+  const isPwd = inp.type === 'password';
+  inp.type = isPwd ? 'text' : 'password';
+  btn.style.color = isPwd ? 'var(--primary)' : '#64748b';
+}
+window.toggleAdminPwd = toggleAdminPwd;
+
+document.getElementById('hod-password-form')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const newPwd = document.getElementById('hod-new-password')?.value || '';
+  const confirmPwd = document.getElementById('hod-confirm-password')?.value || '';
+
+  if (newPwd !== confirmPwd) {
+    showToast('Passwords do not match!', 'error');
+    return;
+  }
+  if (newPwd.length < 6) {
+    showToast('Password must be at least 6 characters long.', 'warning');
+    return;
+  }
+
+  const btn = document.getElementById('hod-change-pwd-btn');
+  const origText = btn ? btn.textContent : 'Update Password';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Updating...';
+  }
+
+  try {
+    const res = await api.post('/auth/change-password', { new_password: newPwd });
+    showToast(res.message || 'Password changed successfully!', 'success');
+    document.getElementById('hod-password-form')?.reset();
+  } catch (err) {
+    showToast(err.message || 'Failed to update password.', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
 });
 
 // ── Initial Load: Strict Role-Based Separation (Principal vs HOD Portals) ────

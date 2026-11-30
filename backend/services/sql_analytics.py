@@ -859,7 +859,7 @@ async def get_sql_date_attendance_overview(db: AsyncSession, date_str: str) -> D
         select(
             AttendanceSession,
             User.full_name.label("faculty_name"),
-            Subject.name.label("subject_name"),
+            Subject.subject_name.label("subject_name"),
             Subject.subject_code.label("subject_code")
         )
         .outerjoin(User, AttendanceSession.faculty_id == User.id)

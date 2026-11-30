@@ -9,7 +9,7 @@ from sqlalchemy import (
     Column, Integer, BigInteger, String, Text, Boolean, Date, DateTime, 
     ForeignKey, Index, JSON, Float
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, synonym
 
 from database import Base
 
@@ -121,6 +121,8 @@ class Subject(Base):
     semester = Column(Integer, default=1, nullable=False)
     subject_type = Column(String(20), default="THEORY", nullable=False) # THEORY, LAB, ELECTIVE
     is_active = Column(Boolean, default=True, nullable=False)
+
+    name = synonym("subject_name")
 
     @property
     def name(self):

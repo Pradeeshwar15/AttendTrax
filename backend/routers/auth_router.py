@@ -12,7 +12,7 @@ from config import get_settings
 from database import get_session_factory
 from dependencies import get_current_user
 from models import User, Student, ClassRoom, Department
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, func
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
@@ -196,18 +196,24 @@ async def change_password(
         )
 
     username = current_user.get("Username") or current_user.get("sub") or ""
+    raw_uid = current_user.get("user_id") or current_user.get("UserID")
+    uid_int = int(raw_uid) if (raw_uid is not None and str(raw_uid).isdigit()) else None
+
     cfg = get_settings()
     if username.strip().lower() == cfg.ADMIN_USERNAME.strip().lower():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Admin credentials cannot be changed through this portal.",
+            detail="Master Administrator credentials cannot be changed through this portal.",
         )
 
     new_hash = hash_password(new_pwd)
     session_factory = get_session_factory()
     async with session_factory() as session:
-        stmt = select(User).where(User.username == username)
-        u_obj = (await session.execute(stmt)).scalar_one_or_none()
+        conditions = [func.lower(User.username) == username.strip().lower()]
+        if uid_int:
+            conditions.append(User.id == uid_int)
+        stmt = select(User).where(or_(*conditions))
+        u_obj = (await session.execute(stmt)).scalars().first()
         if not u_obj:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
