@@ -1017,7 +1017,7 @@
             </div>
           </div>
           <div class="card-body">
-            <!-- Section & Batch Summary Comparison Badges -->
+            <!-- Section Summary Comparison Badges (Shown for HODs, hidden for Principal) -->
             <div class="sec-summary-grid" id="sec-summary-cards-container">
               <!-- Dynamically populated institutional section cards -->
             </div>
@@ -1028,7 +1028,7 @@
                 <thead>
                   <tr>
                     <th>Class Section</th>
-                    <th>Batch & Level</th>
+                    <th>Year &amp; Section</th>
                     <th>Enrolled</th>
                     <th>Today's Attendance</th>
                     <th>Overall Attendance</th>
@@ -1374,9 +1374,9 @@
             <label class="form-label" style="font-size:0.8rem;font-weight:700;">Graduation Year</label>
             <select id="student-year-filter" class="form-control" style="font-size:0.85rem;">
               <option value="ALL">All Years (I - IV)</option>
-              <option value="4">IV Year (Final Year Batch)</option>
-              <option value="3">III Year (Pre-Final Batch)</option>
-              <option value="2">II Year (Foundational)</option>
+              <option value="4">IV Year (Final Year)</option>
+              <option value="3">III Year (Pre-Final)</option>
+              <option value="2">II Year (Second Year)</option>
               <option value="1">I Year (First Year)</option>
             </select>
           </div>
@@ -1743,11 +1743,11 @@
                 <div>
                   <label class="form-label" style="font-size:0.75rem;">Class / Section</label>
                   <select id="tpl-class-select" class="form-select" style="font-size:0.85rem;padding:0.45rem 0.65rem;">
-                    <option value="CSE29A" selected>CSE 2A (II Year A - Batch 2029)</option>
-                    <option value="CSE29B">CSE 2B (II Year B - Batch 2029)</option>
-                    <option value="CSE28A">CSC 3A (III Year A - Batch 2028)</option>
-                    <option value="CSE28B">SCC 3B (III Year B - Batch 2028)</option>
-                    <option value="CSE27A">CSE 4A (IV Year A - Batch 2027)</option>
+                    <option value="CSE29A" selected>CSE 2A (II Year A)</option>
+                    <option value="CSE29B">CSE 2B (II Year B)</option>
+                    <option value="CSE28A">CSC 3A (III Year A)</option>
+                    <option value="CSE28B">SCC 3B (III Year B)</option>
+                    <option value="CSE27A">CSE 4A (IV Year A)</option>
                   </select>
                 </div>
                 <div>
@@ -3199,6 +3199,13 @@ let currentClassStats = [];
 function renderSectionSummaries(secSummaries) {
   const container = document.getElementById('sec-summary-cards-container');
   if (!container) return;
+  const userRole = (typeof getRole === 'function' ? (getRole() || '') : '').toUpperCase();
+  if (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') {
+    container.style.display = 'none';
+    container.innerHTML = '';
+    return;
+  }
+  container.style.display = '';
   if (!secSummaries || !secSummaries.length) {
     container.innerHTML = '<p class="text-xs text-muted">No section breakdown available.</p>';
     return;
@@ -3206,9 +3213,11 @@ function renderSectionSummaries(secSummaries) {
 
   let html = '';
   secSummaries.forEach(s => {
-    const pct = s.percentage;
+    const pct = s.percentage || 0;
     const color = pct >= 80 ? 'var(--success)' : pct >= 65 ? 'var(--warning)' : 'var(--danger)';
-    
+    const stCnt = s.student_count ?? s.total_students ?? 0;
+    const defCnt = s.defaulters_count ?? 0;
+
     let todaySub = 'Today: <span class="text-muted">Not Marked</span>';
     if (s.today_total > 0) {
       if (s.today_present > 0 || s.today_absent > 0) {
@@ -3221,11 +3230,11 @@ function renderSectionSummaries(secSummaries) {
     html += `
       <div class="sec-summary-card">
         <div class="sec-summary-title">
-          <span style="font-weight:700;color:var(--gray-900);font-size:0.88rem;">${s.section_title || s.class_name}</span>
-          <span class="badge badge-info" style="font-size:0.7rem;font-weight:600;">${s.student_count} Enrolled</span>
+          <span style="font-weight:700;color:var(--gray-900);font-size:0.88rem;">${escapeHtml(s.section_title || s.class_name)}</span>
+          <span class="badge badge-info" style="font-size:0.7rem;font-weight:600;">${stCnt} Enrolled</span>
         </div>
         <div class="sec-summary-val" style="color:${color};font-family:var(--font-mono);">${pct}%</div>
-        <div class="sec-summary-sub" style="font-size:0.74rem;">${todaySub} · <span style="color:${s.defaulters_count > 0 ? 'var(--danger)' : 'var(--gray-600)'};">${s.defaulters_count} Defaulters</span></div>
+        <div class="sec-summary-sub" style="font-size:0.74rem;">${todaySub} · <span style="color:${defCnt > 0 ? 'var(--danger)' : 'var(--gray-600)'};">${defCnt} Defaulters</span></div>
       </div>`;
   });
 
@@ -3237,17 +3246,17 @@ function populateSectionFilters(classes) {
   const secSel = document.getElementById('section-filter-sec');
   if (!yearSel || !secSel) return;
 
-  const batches = [...new Set(classes.map(c => c.batch_label || ('Batch ' + c.year)).filter(Boolean))].sort();
+  const years = [...new Set(classes.map(c => c.academic_year || ('Year ' + (c.year || ''))).filter(Boolean))].sort();
   const sections = [...new Set(classes.map(c => c.section).filter(Boolean))].sort();
 
-  yearSel.innerHTML = '<option value="ALL">All Batches</option>';
-  batches.forEach(b => {
-    yearSel.innerHTML += `<option value="${b}">${b}</option>`;
+  yearSel.innerHTML = '<option value="ALL">All Years</option>';
+  years.forEach(y => {
+    yearSel.innerHTML += `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`;
   });
 
   secSel.innerHTML = '<option value="ALL">All Sections</option>';
   sections.forEach(s => {
-    secSel.innerHTML += `<option value="${s}">Section ${s}</option>`;
+    secSel.innerHTML += `<option value="${escapeHtml(s)}">Section ${escapeHtml(s)}</option>`;
   });
 }
 
@@ -3266,12 +3275,12 @@ function filterSectionTable() {
   tbody.innerHTML = '';
 
   const filtered = currentClassStats.filter(c => {
+    const yearLabel = c.academic_year || ('Year ' + (c.year || ''));
     const matchesQ = !q || (c.class_id && c.class_id.toLowerCase().includes(q)) || 
                            (c.class_name && c.class_name.toLowerCase().includes(q)) ||
                            (c.section_title && c.section_title.toLowerCase().includes(q)) ||
-                           (c.batch_label && c.batch_label.toLowerCase().includes(q));
-    const batchVal = c.batch_label || ('Batch ' + c.year);
-    const matchesYear = yearFilter === 'ALL' || batchVal === yearFilter || String(c.year) === yearFilter;
+                           yearLabel.toLowerCase().includes(q);
+    const matchesYear = yearFilter === 'ALL' || yearLabel === yearFilter || String(c.year) === yearFilter;
     const matchesSec = secFilter === 'ALL' || String(c.section) === secFilter;
     return matchesQ && matchesYear && matchesSec;
   });
@@ -3281,12 +3290,14 @@ function filterSectionTable() {
     return;
   }
 
+  const rowsHtml = [];
   filtered.forEach(c => {
     const pct = c.percentage;
     const barCls = pct >= 80 ? 'progress-success' : pct >= 65 ? 'progress-warn' : 'progress-danger';
     const healthBadge = pct >= 80 ? '<span class="health-badge health-healthy">Healthy</span>' : pct >= 65 ? '<span class="health-badge health-moderate">Moderate</span>' : '<span class="health-badge health-critical">At Risk</span>';
     const defaulterBadge = c.defaulters_count > 0 ? `<span class="badge badge-absent" style="font-weight:700;">${c.defaulters_count} Defaulters</span>` : '<span class="badge badge-present">0 Defaulters</span>';
-    
+    const yearLabel = c.academic_year || ('Year ' + (c.year || '—'));
+
     let todayDisplay = '<span class="text-muted text-xs">Not Marked Yet</span>';
     if (c.today_total > 0) {
       if (c.today_present > 0 || c.today_absent > 0) {
@@ -3296,15 +3307,15 @@ function filterSectionTable() {
       }
     }
 
-    tbody.innerHTML += `
+    rowsHtml.push(`
       <tr>
         <td>
-          <div style="font-weight:700;color:var(--gray-900);font-size:0.92rem;">${c.class_name || c.class_id}</div>
-          <div class="text-xs text-muted" style="margin-top:2px;">ID: <span class="tag" style="padding:0.1rem 0.4rem;font-size:0.7rem;font-family:var(--font-mono);">${c.class_id}</span> · <span style="font-weight:600;color:var(--gray-700);">Section ${c.section || '—'}</span></div>
+          <div style="font-weight:700;color:var(--gray-900);font-size:0.92rem;">${escapeHtml(c.class_name || c.class_id)}</div>
+          <div class="text-xs text-muted" style="margin-top:2px;">ID: <span class="tag" style="padding:0.1rem 0.4rem;font-size:0.7rem;font-family:var(--font-mono);">${escapeHtml(c.class_id)}</span></div>
         </td>
         <td>
-          <div style="font-weight:600;color:var(--gray-800);font-size:0.85rem;">${c.batch_label || ('Batch ' + c.year)}</div>
-          <div class="text-xs text-muted">${c.academic_year || ('Year ' + c.year)} · Sem ${c.semester || '—'}</div>
+          <div style="font-weight:600;color:var(--gray-800);font-size:0.85rem;">${escapeHtml(yearLabel)}</div>
+          <div class="text-xs text-muted">Section ${escapeHtml(c.section || '—')} · Sem ${escapeHtml(c.semester || '—')}</div>
         </td>
         <td>
           <div style="font-weight:700;font-size:0.92rem;color:var(--gray-900);">${c.student_count}</div>
@@ -3320,12 +3331,13 @@ function filterSectionTable() {
         <td>${defaulterBadge}</td>
         <td>${healthBadge}</td>
         <td>
-          <button class="btn btn-secondary btn-sm" onclick="openClassDrilldownModal('${c.class_id}')" style="font-size:0.75rem;padding:0.3rem 0.6rem;display:inline-flex;align-items:center;gap:0.3rem;">
+          <button class="btn btn-secondary btn-sm" onclick="openClassDrilldownModal('${escapeHtml(c.class_id)}')" style="font-size:0.75rem;padding:0.3rem 0.6rem;display:inline-flex;align-items:center;gap:0.3rem;">
             Drilldown
           </button>
         </td>
-      </tr>`;
+      </tr>`);
   });
+  tbody.innerHTML = rowsHtml.join('');
 }
 
 function openClassDrilldownModal(classId) {
@@ -3401,9 +3413,9 @@ function exportSectionReportCsv() {
     showToast('No class stats to export!', 'info');
     return;
   }
-  const header = 'Class ID,Class Name,Batch,Academic Year,Section,Semester,Enrolled Students,Overall Attendance %,Today Present,Today Absent,Today OD,Defaulters Count\n';
+  const header = 'Class ID,Class Name,Academic Year,Section,Semester,Enrolled Students,Overall Attendance %,Today Present,Today Absent,Today OD,Defaulters Count\n';
   const rows = currentClassStats.map(c =>
-    `"${c.class_id}","${c.class_name}","${c.batch_label || ('Batch ' + c.year)}","${c.academic_year || ('Year ' + c.year)}","${c.section}","${c.semester}",${c.student_count},${c.percentage}%,${c.today_present || 0},${c.today_absent || 0},${c.today_od || 0},${c.defaulters_count}`
+    `"${c.class_id}","${c.class_name}","${c.academic_year || ('Year ' + c.year)}","${c.section}","${c.semester}",${c.student_count},${c.percentage}%,${c.today_present || 0},${c.today_absent || 0},${c.today_od || 0},${c.defaulters_count}`
   ).join('\n');
   const blob = new Blob([header + rows], { type: 'text/csv' });
   const url = URL.createObjectURL(blob);
@@ -6262,6 +6274,9 @@ document.getElementById('hod-password-form')?.addEventListener('submit', async (
 
       // Strictly hide PLACEMENT options from Principal / Academic selectors
       hidePlacementOptions();
+      // Hide sec-summary-cards container for Principal login (keep performance table only)
+      const secCards = document.getElementById('sec-summary-cards-container');
+      if (secCards) secCards.style.display = 'none';
     } else {
       // Head of Department: Focused on their departmental drilldown, leaves, and dockets
       execNavIds.forEach(id => {

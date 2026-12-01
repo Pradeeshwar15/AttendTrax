@@ -170,27 +170,25 @@ async def compute_sql_admin_analytics(db: AsyncSession) -> Dict[str, Any]:
         today_inst_absent += t_abs
         today_inst_od += t_od
 
-        # Batch & Academic mapping
+        # Year mapping
         raw_yr = str(cls_obj.year).strip()
         sec = (cls_obj.section or "A").strip().upper()
         if raw_yr in ("27", "2027", "4"):
-            batch_label = "Batch 2027"
             year_name = "IV Year (4th Year)"
         elif raw_yr in ("28", "2028", "3"):
-            batch_label = "Batch 2028"
             year_name = "III Year (3rd Year)"
         elif raw_yr in ("29", "2029", "2"):
-            batch_label = "Batch 2029"
             year_name = "II Year (2nd Year)"
+        elif raw_yr in ("30", "2030", "1"):
+            year_name = "I Year (1st Year)"
         else:
-            batch_label = f"Batch {raw_yr}"
             year_name = f"Year {raw_yr}"
 
         class_stats.append({
             "class_id": cid,
             "class_name": cls_obj.class_name,
             "department": dept_code,
-            "batch_label": batch_label,
+            "year": raw_yr,
             "academic_year": year_name,
             "section": sec,
             "semester": str(cls_obj.semester),
@@ -254,8 +252,15 @@ async def compute_sql_admin_analytics(db: AsyncSession) -> Dict[str, Any]:
         {
             "class_id": c["class_id"],
             "class_name": c["class_name"],
+            "student_count": c["student_count"],
             "total_students": c["student_count"],
             "percentage": c["percentage"],
+            "today_total": c["today_total"],
+            "today_present": c["today_present"],
+            "today_absent": c["today_absent"],
+            "today_od": c["today_od"],
+            "today_percentage": c["today_percentage"],
+            "defaulters_count": c["defaulters_count"],
         }
         for c in class_stats
     ]
@@ -1177,16 +1182,38 @@ async def compute_placement_admin_analytics(db: AsyncSession) -> Dict[str, Any]:
 
     class_stats = []
     for c in classes_summary:
+        raw_yr = str(c.get("year") or "").strip()
+        if raw_yr in ("4", "IV", "27", "2027", "26", "2026"):
+            acad_yr = "IV Year (4th Year)"
+        elif raw_yr in ("3", "III", "28", "2028"):
+            acad_yr = "III Year (3rd Year)"
+        elif raw_yr in ("2", "II", "29", "2029"):
+            acad_yr = "II Year (2nd Year)"
+        elif raw_yr in ("1", "I", "30", "2030"):
+            acad_yr = "I Year (1st Year)"
+        else:
+            acad_yr = f"Year {raw_yr}" if raw_yr else "All Years"
+
+        td_total = c["today_present"] + c["today_absent"] + c["today_od"]
         class_stats.append({
             "class_id": c["class_id"],
             "class_name": c["class_name"],
             "department": c["department"],
+            "year": raw_yr,
+            "academic_year": acad_yr,
+            "section": c.get("section", ""),
+            "semester": c.get("semester", ""),
             "student_count": c["student_count"],
             "percentage": c["overall_percentage"],
             "attended_hours": c["attended"],
             "total_hours": c["total"],
             "on_duty": c.get("today_od", 0),
             "defaulters_count": c["defaulters_count"],
+            "today_total": td_total,
+            "today_present": c["today_present"],
+            "today_absent": c["today_absent"],
+            "today_od": c["today_od"],
+            "today_percentage": c["today_percentage"],
             "today": {
                 "present": c["today_present"],
                 "absent": c["today_absent"],
@@ -1199,8 +1226,15 @@ async def compute_placement_admin_analytics(db: AsyncSession) -> Dict[str, Any]:
         {
             "class_id": c["class_id"],
             "class_name": c["class_name"],
+            "student_count": c["student_count"],
             "total_students": c["student_count"],
             "percentage": c["percentage"],
+            "today_total": c["today_total"],
+            "today_present": c["today_present"],
+            "today_absent": c["today_absent"],
+            "today_od": c["today_od"],
+            "today_percentage": c["today_percentage"],
+            "defaulters_count": c["defaulters_count"],
         }
         for c in class_stats
     ]
