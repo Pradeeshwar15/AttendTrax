@@ -1120,7 +1120,7 @@ document.getElementById('selection-form').addEventListener('submit', async (e) =
   const subjSel   = document.getElementById('sel-subject');
   const subjVal   = subjSel?.value || '';
   const subjText  = subjSel?.selectedOptions[0]?.text || '';
-  const slotVal   = 'DAY';
+  const slotVal   = isPlacementUser() ? (subjVal || 'PLACEMENT').trim().toUpperCase().slice(0, 50) : 'DAY';
 
   if (!classId || !subjVal) {
     showToast('Please select both a Class and a Subject before loading students.', 'warning');
@@ -1130,7 +1130,7 @@ document.getElementById('selection-form').addEventListener('submit', async (e) =
   showLoader(true);
   try {
     const checkSubj = isPlacementUser() ? (subjText || subjVal) : subjVal;
-    const check = await api.get(`/faculty/attendance/check?class_id=${encodeURIComponent(classId)}&subject_id=${encodeURIComponent(checkSubj)}&hour=${slotVal}`);
+    const check = await api.get(`/faculty/attendance/check?class_id=${encodeURIComponent(classId)}&subject_id=${encodeURIComponent(checkSubj)}&hour=${encodeURIComponent(slotVal)}`);
     const alertEl = document.getElementById('already-submitted-alert');
     if (alertEl) {
       alertEl.textContent = isPlacementUser()
@@ -1234,7 +1234,7 @@ document.getElementById('submit-attendance-btn').addEventListener('click', async
   const subjVal = subjSel?.value || '';
   const subjText = subjSel?.selectedOptions[0]?.text || '';
 
-  const slotVal = 'DAY';
+  const slotVal = isPlacementUser() ? (subjVal || 'PLACEMENT').trim().toUpperCase().slice(0, 50) : 'DAY';
   const submissionSubj = isPlacementUser() ? (subjText || subjVal) : subjVal;
 
   const attendanceRows = [];
@@ -1258,9 +1258,14 @@ document.getElementById('submit-attendance-btn').addEventListener('click', async
     api.clearCache();
     showToast(res.message || 'Attendance submitted!', 'success');
     resetMarkSection();
-    document.getElementById('sel-class').value = '';
     const sSubj = document.getElementById('sel-subject');
-    if (sSubj) sSubj.innerHTML = '<option value="">— Select Subject —</option>';
+    if (isPlacementUser()) {
+      // Keep class selected so placement faculty can immediately mark another subject for the same class
+      if (sSubj) sSubj.value = '';
+    } else {
+      document.getElementById('sel-class').value = '';
+      if (sSubj) sSubj.innerHTML = '<option value="">— Select Subject —</option>';
+    }
     updateLoadButtonState();
   } catch (err) {
     showToast(err.message, 'error', 6000);

@@ -1,6 +1,7 @@
 # =============================================================================
 # routers/faculty_router.py  –  Faculty endpoints with Sub-10ms SQL Performance
 # =============================================================================
+import re
 from datetime import date, datetime, timezone, timedelta
 from typing import Dict, List, Optional, Union
 
@@ -58,6 +59,24 @@ def is_placement_user(user: dict) -> bool:
     dept = str(user.get("department_code") or user.get("department") or user.get("Department") or user.get("dept") or "").upper()
     uname = str(user.get("username") or user.get("Username") or user.get("sub") or "").lower()
     return dept == "PLACEMENT" or "placement" in uname
+
+
+def _resolve_placement_slot_key(hour: str, subject_id: str) -> str:
+    """Derive a unique slot_type (<=50 chars) per placement subject so multiple subjects can be marked per class per day."""
+    raw_hour = str(hour or "").strip()
+    if raw_hour and raw_hour.upper() != "DAY":
+        if raw_hour.lower() in PLACEMENT_SLOT_KEYS or raw_hour.lower() in PLACEMENT_SLOT_ALIASES:
+            return normalize_placement_slot(raw_hour)
+        clean_hr = re.sub(r"[^A-Za-z0-9_-]+", "_", raw_hour).strip("_").upper()
+        if clean_hr:
+            return clean_hr[:50]
+    raw_subj = str(subject_id or "").strip()
+    if raw_subj and raw_subj != "PLC-TECH":
+        code_part = raw_subj.split(" - ")[0].strip()
+        slug = re.sub(r"[^A-Za-z0-9_-]+", "_", code_part).strip("_").upper()
+        if slug:
+            return slug[:50]
+    return "PLACEMENT"
 
 def get_ist_today_str() -> str:
     ist_tz = timezone(timedelta(hours=5, minutes=30))
@@ -274,8 +293,8 @@ async def submit_attendance(
 
     if is_placement_user(current_user):
         # ── PLACEMENT ATTENDANCE ROUTE (Single-Query Atomic CTE) ─────────────
-        slot_key = normalize_placement_slot(body.hour) if (body.hour and body.hour != "DAY") else "DAY"
-        topic = body.subject_id if (body.subject_id and body.subject_id != "PLC-TECH") else "Placement Training"
+        slot_key = _resolve_placement_slot_key(body.hour, body.subject_id)
+        topic = body.subject_id.strip() if (body.subject_id and body.subject_id.strip() != "PLC-TECH") else "Placement Training"
         slot_label = topic if topic != "Placement Training" else slot_key
 
         params.update({
@@ -298,7 +317,7 @@ async def submit_attendance(
             SELECT id FROM placement_attendance 
             WHERE class_id = (SELECT id FROM target_class)
               AND attendance_date = :today_date
-              AND (training_topic = :topic OR (:slot_type != 'DAY' AND slot_type = :slot_type))
+              AND (slot_type = :slot_type OR training_topic = :topic)
             LIMIT 1
         ),
         ins_records AS (
@@ -462,15 +481,15 @@ async def check_slot(
         cid = (await db.execute(cls_stmt)).scalar_one_or_none()
         if cid:
             if is_placement_user(current_user):
-                slot_key = normalize_placement_slot(hour) if (hour and hour != "DAY") else "DAY"
+                slot_key = _resolve_placement_slot_key(hour, subject_id)
                 chk_stmt = select(PlacementAttendance.id).where(
                     and_(
                         PlacementAttendance.class_id == cid,
                         PlacementAttendance.attendance_date == today_date,
                         or_(
-                            PlacementAttendance.training_topic == subject_id,
-                            and_(slot_key != "DAY", PlacementAttendance.slot_type == slot_key),
-                            and_(hour != "DAY", PlacementAttendance.slot_type == hour)
+                            PlacementAttendance.slot_type == slot_key,
+                            and_(bool(subject_id.strip()), PlacementAttendance.training_topic == subject_id.strip()),
+                            and_(bool(hour.strip()) and hour.strip().upper() != "DAY", PlacementAttendance.slot_type == hour.strip()),
                         )
                     )
                 )

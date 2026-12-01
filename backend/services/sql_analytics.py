@@ -524,7 +524,7 @@ async def get_sql_daily_attendance_for_edit(
         "is_submitted": bool(sess_obj),
         "faculty_name": fac_name,
         "faculty_id": str(sess_obj.faculty_id) if sess_obj else "",
-        "last_timestamp": format_ist_timestamp(sess_obj.created_at) if sess_obj else "",
+        "last_timestamp": format_ist_timestamp(getattr(sess_obj, "submitted_at", None) or getattr(sess_obj, "created_at", None)) if sess_obj else "",
         "students": student_list
     }
 
@@ -581,7 +581,7 @@ async def get_sql_placement_daily_attendance_for_edit(
             )
         )
     )
-    if hour_val and hour_val != "DAY":
+    if hour_val:
         pl_stmt = pl_stmt.where(func.upper(PlacementAttendance.slot_type) == hour_val)
 
     pl_rows = (await db.execute(pl_stmt)).all()
@@ -669,11 +669,12 @@ async def update_sql_placement_daily_attendance(
             PlacementAttendance.attendance_date == target_date
         )
     )
-    if hour_val and hour_val != "DAY":
+    if hour_val:
         pl_q = pl_q.where(func.upper(PlacementAttendance.slot_type) == hour_val)
 
     existing_recs = (await db.execute(pl_q)).scalars().all()
     existing_by_student = {r.student_id: r for r in existing_recs}
+    existing_topic = next((r.training_topic for r in existing_recs if r.training_topic), None) or "Placement Training"
 
     adm_uid = int(admin_id) if str(admin_id).isdigit() else None
     updated_count = 0
@@ -699,7 +700,7 @@ async def update_sql_placement_daily_attendance(
                 faculty_id=adm_uid,
                 attendance_date=target_date,
                 slot_type=hour_val,
-                training_topic="Placement Training",
+                training_topic=existing_topic,
                 status=new_st,
                 remarks=f"Modified by Admin {admin_id}"
             )
@@ -893,6 +894,7 @@ async def get_sql_date_attendance_overview(db: AsyncSession, date_str: str) -> D
         submitted_class_pks.add(s.class_id)
         cls_info = class_map.get(s.class_id)
         cls_obj = cls_info[0] if cls_info else None
+        dept_c = cls_info[1] if cls_info else ""
         cid = cls_obj.class_code if cls_obj else str(s.class_id)
         cname = cls_obj.class_name if cls_obj else cid
 
@@ -906,6 +908,7 @@ async def get_sql_date_attendance_overview(db: AsyncSession, date_str: str) -> D
         submitted_sessions.append({
             "class_id": cid,
             "class_name": cname,
+            "department": dept_c,
             "year": str(cls_obj.year) if cls_obj else "1",
             "section": cls_obj.section if cls_obj else "A",
             "semester": str(cls_obj.semester) if cls_obj else "1",
@@ -914,7 +917,7 @@ async def get_sql_date_attendance_overview(db: AsyncSession, date_str: str) -> D
             "subject_name": sub_name or "",
             "faculty_id": str(s.faculty_id or ""),
             "faculty_name": fac_name or "Faculty",
-            "timestamp": format_ist_timestamp(s.created_at),
+            "timestamp": format_ist_timestamp(getattr(s, "submitted_at", None) or getattr(s, "created_at", None)),
             "present": p_cnt,
             "absent": a_cnt,
             "on_duty": od_cnt,
@@ -925,11 +928,12 @@ async def get_sql_date_attendance_overview(db: AsyncSession, date_str: str) -> D
     submitted_sessions.sort(key=lambda x: (x["class_name"], x["hour"]))
 
     pending_classes = []
-    for cls_obj, _ in all_classes:
+    for cls_obj, dept_c in all_classes:
         if cls_obj.id not in submitted_class_pks:
             pending_classes.append({
                 "class_id": cls_obj.class_code,
                 "class_name": cls_obj.class_name,
+                "department": dept_c,
                 "year": str(cls_obj.year),
                 "section": cls_obj.section,
                 "semester": str(cls_obj.semester),

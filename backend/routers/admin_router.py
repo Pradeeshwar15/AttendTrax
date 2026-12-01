@@ -1600,9 +1600,9 @@ async def get_attendance_overview(
     if effective_dept and effective_dept not in ("ALL", ""):
         if isinstance(overview, dict):
             if "submitted" in overview:
-                overview["submitted"] = [s for s in overview["submitted"] if _matches_dept(s.get("class_id") or s.get("ClassID", ""), effective_dept)]
+                overview["submitted"] = [s for s in overview["submitted"] if _matches_class_dept(s, effective_dept)]
             if "pending" in overview:
-                overview["pending"] = [p for p in overview["pending"] if _matches_dept(p.get("class_id") or p.get("ClassID", ""), effective_dept)]
+                overview["pending"] = [p for p in overview["pending"] if _matches_class_dept(p, effective_dept)]
 
     if isinstance(overview, dict):
         sub_list = overview.get("submitted", [])
