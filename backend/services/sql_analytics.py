@@ -48,11 +48,11 @@ async def compute_sql_admin_analytics(db: AsyncSession) -> Dict[str, Any]:
     today_date = date.today()
     today_str = get_ist_today_str()
 
-    # 1. Active classes
+    # 1. Active academic classes (exclude PLACEMENT)
     stmt_cls = (
         select(ClassRoom, Department.code)
         .join(Department, ClassRoom.department_id == Department.id)
-        .where(ClassRoom.status == "ACTIVE")
+        .where(and_(ClassRoom.status == "ACTIVE", Department.code != "PLACEMENT"))
         .order_by(ClassRoom.class_code)
     )
     cls_rows = (await db.execute(stmt_cls)).all()
@@ -60,10 +60,11 @@ async def compute_sql_admin_analytics(db: AsyncSession) -> Dict[str, Any]:
     class_dept_map = {c.class_code: dept_code for c, dept_code in cls_rows}
     class_id_to_code = {c.id: c.class_code for c, _ in cls_rows}
 
-    # 2. Active students
+    # 2. Active academic students (exclude PLACEMENT)
     stmt_stu = (
         select(Student.id, Student.reg_no, Student.name, Student.class_id)
-        .where(Student.status == "ACTIVE")
+        .join(Department, Student.department_id == Department.id)
+        .where(and_(Student.status == "ACTIVE", Department.code != "PLACEMENT"))
     )
     stu_rows = (await db.execute(stmt_stu)).all()
     total_students = len(stu_rows)
@@ -840,11 +841,11 @@ async def get_sql_date_attendance_overview(db: AsyncSession, date_str: str) -> D
     target_date = parse_date_str(date_str) or date.today()
     dstr = target_date.strftime("%d-%m-%Y")
 
-    # 1. Fetch active classes
+    # 1. Fetch active academic classes (exclude PLACEMENT)
     stmt_cls = (
         select(ClassRoom, Department.code)
         .join(Department, ClassRoom.department_id == Department.id)
-        .where(ClassRoom.status == "ACTIVE")
+        .where(and_(ClassRoom.status == "ACTIVE", Department.code != "PLACEMENT"))
         .order_by(ClassRoom.class_code)
     )
     all_classes = (await db.execute(stmt_cls)).all()

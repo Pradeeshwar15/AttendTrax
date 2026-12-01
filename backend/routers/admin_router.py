@@ -200,6 +200,8 @@ async def list_all_classes(
     )
     if user_role == "DEPT_ADMIN" and hod_dept != "PLACEMENT":
         stmt = stmt.where(Department.code == hod_dept)
+    elif hod_dept != "PLACEMENT":
+        stmt = stmt.where(Department.code != "PLACEMENT")
 
     res = await db.execute(stmt)
     rows = res.all()
@@ -472,6 +474,8 @@ async def list_all_subjects(
     elif department_code and department_code.strip().upper() != "ALL":
         clean_dept = _normalize_dept_code(department_code)
         stmt = stmt.where(Department.code == clean_dept)
+    else:
+        stmt = stmt.where(Department.code != "PLACEMENT")
 
     stmt = stmt.order_by(Department.code, Subject.subject_code)
     rows = (await db.execute(stmt)).all()
@@ -631,9 +635,12 @@ async def list_all_students(
 
     if user_role == "DEPT_ADMIN" and hod_dept != "PLACEMENT":
         stmt = stmt.where(Department.code == hod_dept)
-    elif department_code and department_code.strip().upper() != "ALL":
-        clean_dept = _normalize_dept_code(department_code)
-        stmt = stmt.where(Department.code == clean_dept)
+    else:
+        if hod_dept != "PLACEMENT":
+            stmt = stmt.where(Department.code != "PLACEMENT")
+        if department_code and department_code.strip().upper() != "ALL":
+            clean_dept = _normalize_dept_code(department_code)
+            stmt = stmt.where(Department.code == clean_dept)
 
     if year and str(year).strip() and str(year).strip().upper() != "ALL":
         yr_val = int(year) if str(year).isdigit() else 1
@@ -1047,6 +1054,8 @@ async def list_all_faculty(
     elif department_code and department_code.strip().upper() != "ALL":
         target_code = _normalize_dept_code(department_code)
         stmt = stmt.where(Department.code == target_code)
+    else:
+        stmt = stmt.where(Department.code != "PLACEMENT")
 
     res = await db.execute(stmt)
     rows = res.all()
@@ -1590,7 +1599,7 @@ async def get_attendance_overview(
     hod_dept = _resolve_hod_dept_code(current_user) if user_role == "DEPT_ADMIN" else ""
     user_dept = str(current_user.get("department_code") or "").upper()
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
-    is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username or department_code == "PLACEMENT")
+    is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
 
     if is_placement:
         return await get_placement_attendance_overview(db, date)

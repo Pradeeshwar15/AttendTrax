@@ -264,10 +264,12 @@ function renderExecutiveKPIs(kpis, deptCode) {
 function renderDepartmentBenchmark(benchmarks, deptCode) {
   if (!benchmarks || !benchmarks.length) return;
 
+  // Strictly exclude PLACEMENT from Principal institutional academic benchmarks
+  const academicBenchmarks = benchmarks.filter(b => (b.code || '').toUpperCase() !== 'PLACEMENT');
   const isFiltered = deptCode && deptCode !== 'ALL';
   const displayBenchmarks = isFiltered 
-    ? benchmarks.filter(b => b.code === deptCode) 
-    : benchmarks;
+    ? academicBenchmarks.filter(b => b.code === deptCode) 
+    : academicBenchmarks;
 
   // 1. Render Table Rows
   const tbody = document.getElementById('exec-dept-benchmark-tbody');

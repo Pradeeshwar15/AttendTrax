@@ -337,6 +337,7 @@ async def submit_attendance(
             FROM (VALUES {values_sql}) AS v(reg_no, status)
             JOIN students s ON s.reg_no = v.reg_no AND s.class_id = (SELECT id FROM target_class)
             WHERE NOT EXISTS (SELECT 1 FROM check_dup)
+            ON CONFLICT (student_id, attendance_date, slot_type) DO NOTHING
             RETURNING id
         )
         SELECT 

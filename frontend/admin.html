@@ -1351,15 +1351,19 @@
           <span class="badge" style="background:#ecfdf5;color:#065f46;font-weight:700;">UNIVERSAL ACCESS</span>
         </div>
         <div class="flex items-center gap-3" style="margin-bottom:1rem;flex-wrap:wrap;">
-          <div class="form-group" id="student-dept-wrap" style="flex:1;min-width:180px;margin-bottom:0;display:none;">
+          <div class="form-group" style="flex:1.4;min-width:200px;margin-bottom:0;">
+            <label class="form-label" style="font-size:0.8rem;font-weight:700;">Search Student</label>
+            <input type="text" id="student-search-input" class="form-control" placeholder="Search Reg No, Roll No, or Name..." style="font-size:0.85rem;" />
+          </div>
+          <div class="form-group" id="student-dept-wrap" style="flex:1;min-width:170px;margin-bottom:0;display:none;">
             <label class="form-label" style="font-size:0.8rem;font-weight:700;">Branch / Department</label>
             <select id="student-dept-filter" class="form-control" style="font-size:0.85rem;">
-              <option value="ALL">️ All 9 Academic Departments</option>
+              <option value="ALL">All 9 Academic Departments</option>
               <option value="CSE">CSE</option>
               <option value="IT">IT</option>
               <option value="AIDS">AI &amp; DS</option>
               <option value="ECE">ECE</option>
-              <option value="MECH">️ MECH</option>
+              <option value="MECH">MECH</option>
               <option value="EEE">EEE</option>
               <option value="CYBER">Cyber Security</option>
               <option value="AIML">AI &amp; ML</option>
@@ -1407,7 +1411,8 @@
               <option value="ALL">All Classes (View All)</option>
             </select>
           </div>
-          <div style="align-self:flex-end;">
+          <div style="align-self:flex-end;display:flex;align-items:center;gap:0.5rem;">
+            <span id="students-count-badge" class="badge badge-info" style="font-size:0.8rem;padding:0.45rem 0.7rem;font-weight:700;">— Students</span>
             <button class="btn btn-primary" id="add-student-btn" style="display:inline-flex;align-items:center;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:3px;"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add Student</button>
           </div>
         </div>
@@ -4193,7 +4198,6 @@ document.getElementById('add-class-btn').addEventListener('click', async () => {
            <option value="CYBER">Cyber Security</option>
            <option value="AIML">AI &amp; ML - Machine Learning</option>
            <option value="SH">S &amp; H - Science &amp; Humanities</option>
-           <option value="PLACEMENT">PLACEMENT - Training &amp; Placement</option>
          </select>
        </div>`;
 
@@ -4297,47 +4301,158 @@ async function deactivateClass(e) {
 // ════════════════════════════════════════════════════════════════
 //  STUDENTS
 // ════════════════════════════════════════════════════════════════
-async function populateStudentClassFilter() {
-  const curUsername = (getUsername() || '').toLowerCase();
-  const userRole = (getRole() || '').toUpperCase();
-  const isPlacement = curUsername.includes('placement');
-  const isExec = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
+function isPlacementSession() {
+  const curUsername = (typeof getUsername === 'function' ? (getUsername() || '') : '').toLowerCase();
+  const deptCode = (typeof getDeptCode === 'function' ? (getDeptCode() || '') : '').toUpperCase();
+  return curUsername.includes('placement') || deptCode === 'PLACEMENT';
+}
 
-  if (isPlacement) {
-    const banner = document.getElementById('placement-students-banner');
-    if (banner) banner.style.display = 'flex';
-  }
-
-  if (isPlacement || isExec) {
-    const deptWrap = document.getElementById('student-dept-wrap');
-    if (deptWrap) deptWrap.style.display = 'block';
-    const yearWrap = document.getElementById('student-year-wrap');
-    if (yearWrap) yearWrap.style.display = 'block';
-    const bulkBar = document.getElementById('placement-bulk-bar');
-    if (bulkBar) bulkBar.style.display = 'flex';
-  }
-
+function syncStudentClassOptions() {
   const sel = document.getElementById('student-class-filter');
-  if (sel.options.length > 1) return;
-  const classes = await api.get('/admin/classes').catch(() => []);
+  if (!sel) return;
+  const deptFilter = (document.getElementById('student-dept-filter')?.value || 'ALL').toUpperCase();
+  const prevVal = sel.value || 'ALL';
+  const classes = (allClasses || []).filter(c => {
+    if (!deptFilter || deptFilter === 'ALL') return true;
+    const cDept = String(c.Department || '').toUpperCase();
+    const cId = String(c.ClassID || '').toUpperCase();
+    return cDept === deptFilter || cId.startsWith(deptFilter);
+  });
   sel.innerHTML = '<option value="ALL">All Classes (View All)</option>';
   classes.forEach(c => {
     const o = document.createElement('option');
-    o.value = c.ClassID; o.textContent = c.ClassName;
+    o.value = c.ClassID;
+    o.textContent = c.ClassName || c.ClassID;
     sel.appendChild(o);
   });
+  if (prevVal !== 'ALL' && classes.some(c => c.ClassID === prevVal)) {
+    sel.value = prevVal;
+  } else {
+    sel.value = 'ALL';
+  }
+}
 
-  loadStudentsAdmin();
+async function populateStudentClassFilter() {
+  const userRole = (getRole() || '').toUpperCase();
+  const isPlacement = isPlacementSession();
+  const isExec = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
+
+  const banner = document.getElementById('placement-students-banner');
+  if (banner) banner.style.display = isPlacement ? 'flex' : 'none';
+
+  const deptWrap = document.getElementById('student-dept-wrap');
+  if (deptWrap) deptWrap.style.display = (isPlacement || isExec) ? 'block' : 'none';
+
+  const yearWrap = document.getElementById('student-year-wrap');
+  if (yearWrap) yearWrap.style.display = (isPlacement || isExec) ? 'block' : 'none';
+
+  const bulkBar = document.getElementById('placement-bulk-bar');
+  if (bulkBar) bulkBar.style.display = (isPlacement || isExec) ? 'flex' : 'none';
+
+  if (!allClasses || !allClasses.length) {
+    allClasses = await api.get('/admin/classes').catch(() => []);
+  }
+  syncStudentClassOptions();
+  await loadStudentsAdmin();
 }
 
 let _currentStudentsList = [];
 
-async function loadStudentsAdmin() {
-  const curUsername = (getUsername() || '').toLowerCase();
+function renderStudentsTableRows(studentsList) {
+  const tbody = document.getElementById('students-tbody-admin');
+  const countBadge = document.getElementById('students-count-badge');
   const userRole = (getRole() || '').toUpperCase();
-  const isPlacement = curUsername.includes('placement');
+  const isPlacement = isPlacementSession();
   const isExec = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
 
+  if (!tbody) return;
+
+  const q = (document.getElementById('student-search-input')?.value || '').trim().toLowerCase();
+  const visible = q
+    ? studentsList.filter(s => {
+        const reg = String(s.RegNo || s.reg_no || '').toLowerCase();
+        const roll = String(s.RollNo || s.roll_no || '').toLowerCase();
+        const name = String(s.Name || s.name || '').toLowerCase();
+        const cls = String(s.ClassName || s.ClassID || '').toLowerCase();
+        return reg.includes(q) || roll.includes(q) || name.includes(q) || cls.includes(q);
+      })
+    : studentsList;
+
+  if (countBadge) {
+    countBadge.textContent = `${visible.length} Student${visible.length === 1 ? '' : 's'}`;
+  }
+
+  if (!visible.length) {
+    tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted" style="padding:2rem;">No students matching current filter criteria.</td></tr>';
+    return;
+  }
+
+  const rowsHtml = new Array(visible.length);
+  for (let i = 0; i < visible.length; i++) {
+    const s = visible[i];
+    const regNo = escapeHtml(s.RegNo || s.reg_no || '');
+    const sName = escapeHtml(s.Name || s.name || '');
+    const willVal = ((s.placement_willingness || s.PlacementWillingness || 'active') + '').toLowerCase();
+    const isWilling = willVal === 'active';
+    const standingBadge = isWilling
+      ? '<span class="badge placement-standing-badge" style="background:#ecfdf5;color:#065f46;font-weight:700;font-size:0.75rem;">Active (Willing)</span>'
+      : '<span class="badge placement-standing-badge" style="background:#fef2f2;color:#991b1b;font-weight:700;font-size:0.75rem;">Inactive (Unwilling)</span>';
+
+    const gVal = (s.Gender || s.gender || '').toUpperCase();
+    let genderBadge = '<span class="text-muted" style="font-size:0.8rem;">—</span>';
+    if (gVal === 'MALE') {
+      genderBadge = '<span class="badge" style="background:#eff6ff;color:#1d4ed8;font-weight:700;font-size:0.75rem;">Male</span>';
+    } else if (gVal === 'FEMALE') {
+      genderBadge = '<span class="badge" style="background:#fdf2f8;color:#be185d;font-weight:700;font-size:0.75rem;">Female</span>';
+    } else if (gVal === 'OTHER') {
+      genderBadge = '<span class="badge" style="background:#faf5ff;color:#7e22ce;font-weight:700;font-size:0.75rem;">Other</span>';
+    }
+
+    const resVal = (s.ResidenceType || s.residence_type || 'DAY_SCHOLAR').toUpperCase();
+    const scholarBadge = resVal === 'HOSTELLER'
+      ? '<span class="badge" style="background:#fef3c7;color:#92400e;font-weight:700;font-size:0.75rem;">Hosteller</span>'
+      : '<span class="badge" style="background:#f1f5f9;color:#475569;font-weight:600;font-size:0.75rem;">Day Scholar</span>';
+
+    const rollVal = s.RollNo || s.roll_no;
+    const rollHtml = rollVal ? `<span class="tag font-mono" style="font-size:0.78rem;font-weight:600;">${escapeHtml(rollVal)}</span>` : '<span class="text-muted" style="font-size:0.8rem;">—</span>';
+
+    let toggleBtn = '';
+    if (isPlacement || isExec) {
+      if (isWilling) {
+        toggleBtn = `<button class="btn btn-sm btn-outline toggle-willingness-btn" data-reg="${regNo}" data-target="inactive" style="font-size:0.75rem;padding:0.2rem 0.5rem;color:#b91c1c;border:1px solid #fca5a5;background:#fff;" title="Exclude student from placement classes">Exclude</button>`;
+      } else {
+        toggleBtn = `<button class="btn btn-sm btn-outline toggle-willingness-btn" data-reg="${regNo}" data-target="active" style="font-size:0.75rem;padding:0.2rem 0.5rem;color:#059669;border:1px solid #6ee7b7;background:#fff;" title="Include student in placement classes">Include</button>`;
+      }
+    }
+
+    rowsHtml[i] = `
+      <tr id="student-row-${regNo}">
+        <td style="text-align:center;">
+          <input type="checkbox" class="student-select-check" data-reg="${regNo}" />
+        </td>
+        <td><span class="tag font-mono" style="font-weight:700;">${regNo}</span></td>
+        <td>${rollHtml}</td>
+        <td class="font-semibold">${sName}</td>
+        <td>${genderBadge}</td>
+        <td>${scholarBadge}</td>
+        <td>${escapeHtml(s.ClassName || s.ClassID)}</td>
+        <td><span class="badge ${s.Status==='ACTIVE'?'badge-info':'badge-absent'}">${escapeHtml(s.Status)}</span></td>
+        <td class="placement-standing-cell">${standingBadge}</td>
+        <td>
+          <div class="flex items-center gap-1">
+            ${toggleBtn}
+            <button class="btn btn-sm btn-outline edit-student-btn" data-reg="${regNo}" style="font-size:0.75rem;padding:0.2rem 0.5rem;" title="Edit student profile"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:3px;"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>
+            <button class="btn btn-sm btn-danger deactivate-student-btn" data-reg="${regNo}" data-name="${sName}" style="font-size:0.75rem;padding:0.2rem 0.5rem;" title="Deactivate student"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></button>
+          </div>
+        </td>
+      </tr>`;
+  }
+
+  // Single-pass DOM update avoids O(N^2) HTML re-parsing across 1,090+ student records
+  tbody.innerHTML = rowsHtml.join('');
+}
+
+async function loadStudentsAdmin() {
   const classId = document.getElementById('student-class-filter')?.value || 'ALL';
   const deptCode = document.getElementById('student-dept-filter')?.value || 'ALL';
   const yearVal = document.getElementById('student-year-filter')?.value || 'ALL';
@@ -4347,6 +4462,8 @@ async function loadStudentsAdmin() {
   const tbody = document.getElementById('students-tbody-admin');
   const selectAllBox = document.getElementById('student-select-all');
   if (selectAllBox) selectAllBox.checked = false;
+  const cntEl = document.getElementById('placement-selected-count');
+  if (cntEl) cntEl.textContent = '0';
 
   showLoader(true);
   try {
@@ -4364,156 +4481,139 @@ async function loadStudentsAdmin() {
       if (q) endpoint += `?${q}`;
     }
     const students = await api.get(endpoint);
-    _currentStudentsList = students || [];
-    tbody.innerHTML = '';
-    if (!students || !students.length) {
-      tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted" style="padding:2rem;">No students found for this selection.</td></tr>';
-    } else {
-      let filteredStudents = [...students];
-      if (classId && classId !== 'ALL') {
-        if (scholarVal && scholarVal !== 'ALL') {
-          filteredStudents = filteredStudents.filter(s => ((s.residence_type || s.ResidenceType || 'DAY_SCHOLAR') + '').toUpperCase() === scholarVal.toUpperCase());
-        }
-        if (genderVal && genderVal !== 'ALL') {
-          filteredStudents = filteredStudents.filter(s => ((s.gender || s.Gender || '') + '').toUpperCase() === genderVal.toUpperCase());
-        }
-        if (willFilter && willFilter !== 'ALL') {
-          filteredStudents = filteredStudents.filter(s => ((s.placement_willingness || s.PlacementWillingness || 'active') + '').toLowerCase() === willFilter.toLowerCase());
-        }
+    let filteredStudents = [...(students || [])];
+    if (classId && classId !== 'ALL') {
+      if (scholarVal && scholarVal !== 'ALL') {
+        filteredStudents = filteredStudents.filter(s => ((s.residence_type || s.ResidenceType || 'DAY_SCHOLAR') + '').toUpperCase() === scholarVal.toUpperCase());
       }
-
-      const sortedStudents = filteredStudents.sort((a, b) => String(a.RegNo || a.reg_no || '').localeCompare(String(b.RegNo || b.reg_no || ''), undefined, { numeric: true, sensitivity: 'base' }));
-
-      if (!sortedStudents.length) {
-        tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted" style="padding:2rem;">No students matching current filter criteria.</td></tr>';
-      } else {
-        sortedStudents.forEach(s => {
-          const willVal = ((s.placement_willingness || s.PlacementWillingness || 'active') + '').toLowerCase();
-          const isWilling = willVal === 'active';
-          const standingBadge = isWilling
-            ? '<span class="badge placement-standing-badge" style="background:#ecfdf5;color:#065f46;font-weight:700;font-size:0.75rem;">Active (Willing)</span>'
-            : '<span class="badge placement-standing-badge" style="background:#fef2f2;color:#991b1b;font-weight:700;font-size:0.75rem;">Inactive (Unwilling)</span>';
-
-          const gVal = (s.Gender || s.gender || '').toUpperCase();
-          let genderBadge = '<span class="text-muted" style="font-size:0.8rem;">—</span>';
-          if (gVal === 'MALE') {
-            genderBadge = '<span class="badge" style="background:#eff6ff;color:#1d4ed8;font-weight:700;font-size:0.75rem;">Male</span>';
-          } else if (gVal === 'FEMALE') {
-            genderBadge = '<span class="badge" style="background:#fdf2f8;color:#be185d;font-weight:700;font-size:0.75rem;">Female</span>';
-          } else if (gVal === 'OTHER') {
-            genderBadge = '<span class="badge" style="background:#faf5ff;color:#7e22ce;font-weight:700;font-size:0.75rem;">Other</span>';
-          }
-
-          const resVal = (s.ResidenceType || s.residence_type || 'DAY_SCHOLAR').toUpperCase();
-          const scholarBadge = resVal === 'HOSTELLER'
-            ? `<span class="badge" style="background:#fef3c7;color:#92400e;font-weight:700;font-size:0.75rem;">Hosteller</span>`
-            : '<span class="badge" style="background:#f1f5f9;color:#475569;font-weight:600;font-size:0.75rem;">Day Scholar</span>';
-
-          const rollVal = s.RollNo || s.roll_no;
-          const rollHtml = rollVal ? `<span class="tag font-mono" style="font-size:0.78rem;font-weight:600;">${escapeHtml(rollVal)}</span>` : '<span class="text-muted" style="font-size:0.8rem;">—</span>';
-
-          let toggleBtn = '';
-          if (isPlacement || isExec) {
-            if (isWilling) {
-              toggleBtn = `<button class="btn btn-sm btn-outline toggle-willingness-btn" data-reg="${escapeHtml(s.RegNo)}" data-target="inactive" style="font-size:0.75rem;padding:0.2rem 0.5rem;color:#b91c1c;border:1px solid #fca5a5;background:#fff;" title="Exclude student from placement classes">Exclude</button>`;
-            } else {
-              toggleBtn = `<button class="btn btn-sm btn-outline toggle-willingness-btn" data-reg="${escapeHtml(s.RegNo)}" data-target="active" style="font-size:0.75rem;padding:0.2rem 0.5rem;color:#059669;border:1px solid #6ee7b7;background:#fff;" title="Include student in placement classes">Include</button>`;
-            }
-          }
-
-          tbody.innerHTML += `
-            <tr id="student-row-${escapeHtml(s.RegNo)}">
-              <td style="text-align:center;">
-                <input type="checkbox" class="student-select-check" data-reg="${escapeHtml(s.RegNo)}" />
-              </td>
-              <td><span class="tag font-mono" style="font-weight:700;">${escapeHtml(s.RegNo)}</span></td>
-              <td>${rollHtml}</td>
-              <td class="font-semibold">${escapeHtml(s.Name)}</td>
-              <td>${genderBadge}</td>
-              <td>${scholarBadge}</td>
-              <td>${escapeHtml(s.ClassName || s.ClassID)}</td>
-              <td><span class="badge ${s.Status==='ACTIVE'?'badge-info':'badge-absent'}">${s.Status}</span></td>
-              <td class="placement-standing-cell">${standingBadge}</td>
-              <td>
-                <div class="flex items-center gap-1">
-                  ${toggleBtn}
-                  <button class="btn btn-sm btn-outline edit-student-btn" data-reg="${escapeHtml(s.RegNo)}" style="font-size:0.75rem;padding:0.2rem 0.5rem;" title="Edit student profile"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:3px;"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>
-                  <button class="btn btn-sm btn-danger deactivate-student-btn" data-reg="${escapeHtml(s.RegNo)}" data-name="${escapeHtml(s.Name)}" style="font-size:0.75rem;padding:0.2rem 0.5rem;" title="Deactivate student"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg></button>
-                </div>
-              </td>
-            </tr>`;
-        });
-
-        document.querySelectorAll('.edit-student-btn').forEach(btn => btn.addEventListener('click', (e) => editStudent(e.currentTarget.dataset.reg)));
-        document.querySelectorAll('.deactivate-student-btn').forEach(btn => btn.addEventListener('click', deactivateStudent));
-        document.querySelectorAll('.toggle-willingness-btn').forEach(btn => btn.addEventListener('click', async (e) => {
-          const btnEl = e.currentTarget;
-          const reg = btnEl.dataset.reg;
-          const target = btnEl.dataset.target; // 'inactive' or 'active'
-          const row = document.getElementById(`student-row-${reg}`) || btnEl.closest('tr');
-          const standingCell = row ? row.querySelector('.placement-standing-cell') : null;
-
-          // ── Zero-Latency Optimistic UI Update (0ms perceptible delay) ──
-          const willBeWilling = target === 'active';
-          const prevTarget = willBeWilling ? 'inactive' : 'active';
-
-          // 1. Instantly flip button styling & label
-          btnEl.dataset.target = willBeWilling ? 'inactive' : 'active';
-          btnEl.textContent = willBeWilling ? 'Exclude' : 'Include';
-          btnEl.style.color = willBeWilling ? '#b91c1c' : '#059669';
-          btnEl.style.border = willBeWilling ? '1px solid #fca5a5' : '1px solid #6ee7b7';
-          btnEl.title = willBeWilling ? 'Exclude student from placement classes' : 'Include student in placement classes';
-
-          // 2. Instantly flip standing badge
-          if (standingCell) {
-            standingCell.innerHTML = willBeWilling
-              ? '<span class="badge placement-standing-badge" style="background:#ecfdf5;color:#065f46;font-weight:700;font-size:0.75rem;">Active (Willing)</span>'
-              : '<span class="badge placement-standing-badge" style="background:#fef2f2;color:#991b1b;font-weight:700;font-size:0.75rem;">Inactive (Unwilling)</span>';
-          }
-
-          // 3. Update in-memory record if exists
-          const found = students.find(st => (st.RegNo || st.reg_no) === reg);
-          if (found) {
-            found.placement_willingness = target;
-            found.PlacementWillingness = target;
-          }
-
-          showToast(`Student ${reg} ${willBeWilling ? 'included in' : 'excluded from'} placement!`, 'info', 2000);
-
-          // 4. Non-blocking asynchronous sync to Supabase
-          try {
-            await api.patch(`/admin/students/${encodeURIComponent(reg)}/placement-willingness`, { placement_willingness: target });
-          } catch(err) {
-            // Revert state on failure
-            btnEl.dataset.target = prevTarget;
-            btnEl.textContent = prevTarget === 'inactive' ? 'Exclude' : 'Include';
-            btnEl.style.color = prevTarget === 'inactive' ? '#b91c1c' : '#059669';
-            btnEl.style.border = prevTarget === 'inactive' ? '1px solid #fca5a5' : '1px solid #6ee7b7';
-            if (standingCell) {
-              standingCell.innerHTML = !willBeWilling
-                ? '<span class="badge placement-standing-badge" style="background:#ecfdf5;color:#065f46;font-weight:700;font-size:0.75rem;">Active (Willing)</span>'
-                : '<span class="badge placement-standing-badge" style="background:#fef2f2;color:#991b1b;font-weight:700;font-size:0.75rem;">Inactive (Unwilling)</span>';
-            }
-            if (found) {
-              found.placement_willingness = prevTarget;
-              found.PlacementWillingness = prevTarget;
-            }
-            showToast(err.message || 'Failed to update placement willingness', 'error');
-          }
-        }));
-
-        document.querySelectorAll('.student-select-check').forEach(ck => {
-          ck.addEventListener('change', () => {
-            const checkedCount = document.querySelectorAll('.student-select-check:checked').length;
-            const cntEl = document.getElementById('placement-selected-count');
-            if (cntEl) cntEl.textContent = checkedCount;
-          });
-        });
+      if (genderVal && genderVal !== 'ALL') {
+        filteredStudents = filteredStudents.filter(s => ((s.gender || s.Gender || '') + '').toUpperCase() === genderVal.toUpperCase());
+      }
+      if (willFilter && willFilter !== 'ALL') {
+        filteredStudents = filteredStudents.filter(s => ((s.placement_willingness || s.PlacementWillingness || 'active') + '').toLowerCase() === willFilter.toLowerCase());
       }
     }
-  } catch(e) { showToast(e.message,'error'); }
-  finally { showLoader(false); }
+
+    const sortedStudents = filteredStudents.sort((a, b) => String(a.RegNo || a.reg_no || '').localeCompare(String(b.RegNo || b.reg_no || ''), undefined, { numeric: true, sensitivity: 'base' }));
+    _currentStudentsList = sortedStudents;
+
+    if (!sortedStudents.length) {
+      if (tbody) tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted" style="padding:2rem;">No students found for this selection.</td></tr>';
+      const countBadge = document.getElementById('students-count-badge');
+      if (countBadge) countBadge.textContent = '0 Students';
+    } else {
+      renderStudentsTableRows(sortedStudents);
+    }
+  } catch (e) {
+    showToast(e.message || 'Failed to load students.', 'error');
+    if (tbody) tbody.innerHTML = `<tr><td colspan="10" class="text-center" style="padding:2rem;color:var(--danger);">Unable to load student directory: ${escapeHtml(e.message || 'Server error')}</td></tr>`;
+  } finally {
+    showLoader(false);
+  }
 }
+
+// Event delegation on #students-tbody-admin (avoids binding 3,000+ listeners on 1,090 students)
+document.getElementById('students-tbody-admin')?.addEventListener('click', async (e) => {
+  const editBtn = e.target.closest('.edit-student-btn');
+  if (editBtn) {
+    editStudent(editBtn.dataset.reg);
+    return;
+  }
+  const delBtn = e.target.closest('.deactivate-student-btn');
+  if (delBtn) {
+    deactivateStudent({ currentTarget: delBtn });
+    return;
+  }
+  const toggleBtn = e.target.closest('.toggle-willingness-btn');
+  if (toggleBtn) {
+    const reg = toggleBtn.dataset.reg;
+    const target = toggleBtn.dataset.target;
+    const row = document.getElementById(`student-row-${reg}`) || toggleBtn.closest('tr');
+    const standingCell = row ? row.querySelector('.placement-standing-cell') : null;
+    const willBeWilling = target === 'active';
+    const prevTarget = willBeWilling ? 'inactive' : 'active';
+
+    toggleBtn.dataset.target = willBeWilling ? 'inactive' : 'active';
+    toggleBtn.textContent = willBeWilling ? 'Exclude' : 'Include';
+    toggleBtn.style.color = willBeWilling ? '#b91c1c' : '#059669';
+    toggleBtn.style.border = willBeWilling ? '1px solid #fca5a5' : '1px solid #6ee7b7';
+    toggleBtn.title = willBeWilling ? 'Exclude student from placement classes' : 'Include student in placement classes';
+
+    if (standingCell) {
+      standingCell.innerHTML = willBeWilling
+        ? '<span class="badge placement-standing-badge" style="background:#ecfdf5;color:#065f46;font-weight:700;font-size:0.75rem;">Active (Willing)</span>'
+        : '<span class="badge placement-standing-badge" style="background:#fef2f2;color:#991b1b;font-weight:700;font-size:0.75rem;">Inactive (Unwilling)</span>';
+    }
+
+    const found = _currentStudentsList.find(st => (st.RegNo || st.reg_no) === reg);
+    if (found) {
+      found.placement_willingness = target;
+      found.PlacementWillingness = target;
+    }
+    showToast(`Student ${reg} ${willBeWilling ? 'included in' : 'excluded from'} placement!`, 'info', 2000);
+
+    try {
+      await api.patch(`/admin/students/${encodeURIComponent(reg)}/placement-willingness`, { placement_willingness: target });
+    } catch (err) {
+      toggleBtn.dataset.target = prevTarget;
+      toggleBtn.textContent = prevTarget === 'inactive' ? 'Exclude' : 'Include';
+      toggleBtn.style.color = prevTarget === 'inactive' ? '#b91c1c' : '#059669';
+      toggleBtn.style.border = prevTarget === 'inactive' ? '1px solid #fca5a5' : '1px solid #6ee7b7';
+      if (standingCell) {
+        standingCell.innerHTML = !willBeWilling
+          ? '<span class="badge placement-standing-badge" style="background:#ecfdf5;color:#065f46;font-weight:700;font-size:0.75rem;">Active (Willing)</span>'
+          : '<span class="badge placement-standing-badge" style="background:#fef2f2;color:#991b1b;font-weight:700;font-size:0.75rem;">Inactive (Unwilling)</span>';
+      }
+      if (found) {
+        found.placement_willingness = prevTarget;
+        found.PlacementWillingness = prevTarget;
+      }
+      showToast(err.message || 'Failed to update placement willingness', 'error');
+    }
+  }
+});
+
+document.getElementById('students-tbody-admin')?.addEventListener('change', (e) => {
+  if (e.target.classList.contains('student-select-check')) {
+    const checkedCount = document.querySelectorAll('#students-tbody-admin .student-select-check:checked').length;
+    const cntEl = document.getElementById('placement-selected-count');
+    if (cntEl) cntEl.textContent = checkedCount;
+  }
+});
+
+document.getElementById('student-select-all')?.addEventListener('change', (e) => {
+  const checked = e.target.checked;
+  const boxes = document.querySelectorAll('#students-tbody-admin .student-select-check');
+  boxes.forEach(b => { b.checked = checked; });
+  const cntEl = document.getElementById('placement-selected-count');
+  if (cntEl) cntEl.textContent = checked ? boxes.length : 0;
+});
+
+async function bulkUpdateSelectedPlacement(target) {
+  const checked = Array.from(document.querySelectorAll('#students-tbody-admin .student-select-check:checked'));
+  const regNos = checked.map(c => c.dataset.reg).filter(Boolean);
+  if (!regNos.length) {
+    showToast('Select at least one student first.', 'warning');
+    return;
+  }
+  showLoader(true);
+  try {
+    const res = await api.patch('/admin/students/bulk-placement-willingness', {
+      reg_nos: regNos,
+      placement_willingness: target,
+    });
+    showToast(res.message || `Updated ${regNos.length} student(s).`, 'success');
+    await loadStudentsAdmin();
+  } catch (err) {
+    showToast(err.message || 'Bulk placement update failed.', 'error');
+  } finally {
+    showLoader(false);
+  }
+}
+
+document.getElementById('bulk-mark-willing-btn')?.addEventListener('click', () => bulkUpdateSelectedPlacement('active'));
+document.getElementById('bulk-mark-unwilling-btn')?.addEventListener('click', () => bulkUpdateSelectedPlacement('inactive'));
+document.getElementById('student-search-input')?.addEventListener('input', debounce(() => renderStudentsTableRows(_currentStudentsList), 180));
 
 async function editStudent(reg) {
   const s = _currentStudentsList.find(item => (item.RegNo || item.reg_no) === reg);
@@ -4592,7 +4692,10 @@ async function editStudent(reg) {
 }
 
 document.getElementById('student-class-filter')?.addEventListener('change', loadStudentsAdmin);
-document.getElementById('student-dept-filter')?.addEventListener('change', loadStudentsAdmin);
+document.getElementById('student-dept-filter')?.addEventListener('change', () => {
+  syncStudentClassOptions();
+  loadStudentsAdmin();
+});
 document.getElementById('student-year-filter')?.addEventListener('change', loadStudentsAdmin);
 document.getElementById('student-scholar-filter')?.addEventListener('change', loadStudentsAdmin);
 document.getElementById('student-gender-filter')?.addEventListener('change', loadStudentsAdmin);
@@ -4790,7 +4893,6 @@ document.getElementById('add-faculty-btn').addEventListener('click', async () =>
            <option value="CYBER">CYBER - Cyber Security</option>
            <option value="AIML">AIML - AI &amp; Machine Learning</option>
            <option value="SH">SH - Science &amp; Humanities</option>
-           <option value="PLACEMENT">PLACEMENT - Training &amp; Placement</option>
          </select>
        </div>`;
 
@@ -4953,7 +5055,6 @@ document.getElementById('add-subject-btn').addEventListener('click', async () =>
     : `<div class="form-group">
          <label class="form-label" style="font-weight:700;">Department</label>
          <select data-field="department_code" class="form-control" style="font-weight:600;">
-           <option value="PLACEMENT">PLACEMENT - Training &amp; Placement</option>
            <option value="CSE" selected>CSE - Computer Science &amp; Engineering</option>
            <option value="IT">IT - Information Technology</option>
            <option value="AIDS">AIDS - Artificial Intelligence &amp; Data Science</option>
@@ -6122,6 +6223,11 @@ document.getElementById('hod-password-form')?.addEventListener('submit', async (
 
     const clericalNavIds = ['nav-import', 'nav-daily-attendance'];
     const execNavIds = ['nav-executive', 'nav-audit', 'nav-maintenance'];
+    const hidePlacementOptions = () => {
+      ['global-dept-selector', 'exec-department-filter', 'faculty-dept-filter', 'subject-dept-filter', 'report-dept-selector'].forEach(selId => {
+        document.querySelector(`#${selId} option[value="PLACEMENT"]`)?.remove();
+      });
+    };
 
     if (isSuperAdmin) {
       // Principal / Super Admin: Macro Institutional Cockpit & Clean Governance
@@ -6153,6 +6259,9 @@ document.getElementById('hod-password-form')?.addEventListener('submit', async (
         deptSel.style.display = 'inline-block';
         deptSel.title = 'Filter Institutional Dashboards by Department';
       }
+
+      // Strictly hide PLACEMENT options from Principal / Academic selectors
+      hidePlacementOptions();
     } else {
       // Head of Department: Focused on their departmental drilldown, leaves, and dockets
       execNavIds.forEach(id => {
@@ -6164,10 +6273,17 @@ document.getElementById('hod-password-form')?.addEventListener('submit', async (
       const navSanc = document.getElementById('nav-sanctioned-archive');
       if (navSanc) navSanc.style.display = 'flex';
 
-      // Extract HOD department code (e.g. 'hod.cse' -> 'CSE', 'hod.cyber' -> 'CYBER')
+      // Extract HOD department code (e.g. 'hod.cse' -> 'CSE', 'hod.placement' -> 'PLACEMENT')
       let hodDept = 'CSE';
       if (curUsername.startsWith('hod.')) {
         hodDept = curUsername.replace('hod.', '').toUpperCase();
+      } else if (isPlacementSession()) {
+        hodDept = 'PLACEMENT';
+      }
+
+      // Hide Placement option from all Academic selectors when not a Placement session
+      if (hodDept !== 'PLACEMENT') {
+        hidePlacementOptions();
       }
 
       // Auto-filter Sanctioned Archive & Daily Register to HOD's department

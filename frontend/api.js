@@ -36,15 +36,17 @@ function saveAuth(data) {
   localStorage.setItem('at_name',  data.name);
   localStorage.setItem('at_uid',   data.user_id);
   localStorage.setItem('at_class', data.class_id || '');
-  if (data.username) {
-    localStorage.setItem('at_username', data.username);
-  } else if (data.access_token) {
+  if (data.access_token) {
     try {
       const payload = JSON.parse(atob(data.access_token.split('.')[1]));
-      if (payload && payload.sub) {
-        localStorage.setItem('at_username', payload.sub);
+      if (payload) {
+        if (!data.username && payload.sub) localStorage.setItem('at_username', payload.sub);
+        if (payload.department_code) localStorage.setItem('at_dept', String(payload.department_code).toUpperCase());
       }
     } catch (e) {}
+  }
+  if (data.username) {
+    localStorage.setItem('at_username', data.username);
   }
 }
 
@@ -53,6 +55,18 @@ function getRole()    { return localStorage.getItem('at_role'); }
 function getName()    { return localStorage.getItem('at_name'); }
 function getUserId()  { return localStorage.getItem('at_uid'); }
 function getClassId() { return localStorage.getItem('at_class'); }
+function getDeptCode() {
+  const stored = localStorage.getItem('at_dept');
+  if (stored) return stored.toUpperCase();
+  const token = getToken();
+  if (token) {
+    try {
+      const payload = JSON.parse(atob(token.split('.')[1]));
+      if (payload && payload.department_code) return String(payload.department_code).toUpperCase();
+    } catch (e) {}
+  }
+  return '';
+}
 function getUsername() {
   const stored = localStorage.getItem('at_username');
   if (stored) return stored;
@@ -67,7 +81,7 @@ function getUsername() {
 }
 
 function clearAuth() {
-  ['at_token','at_role','at_name','at_uid','at_class','at_username'].forEach(k => localStorage.removeItem(k));
+  ['at_token','at_role','at_name','at_uid','at_class','at_username','at_dept'].forEach(k => localStorage.removeItem(k));
 }
 
 // Explicit window bindings for cross-script safety
@@ -77,6 +91,7 @@ window.getRole = getRole;
 window.getName = getName;
 window.getUserId = getUserId;
 window.getClassId = getClassId;
+window.getDeptCode = getDeptCode;
 window.getUsername = getUsername;
 window.clearAuth = clearAuth;
 

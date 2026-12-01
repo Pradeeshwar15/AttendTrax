@@ -77,10 +77,10 @@ async def get_executive_dashboard(
         if target_dept:
             target_dept_id = target_dept.id
 
-    # 1. Total Enrolled Students, Faculty, Classes in instant scalar queries
-    stu_q = select(func.count(Student.id)).join(Department, Student.department_id == Department.id).where(Student.status == "ACTIVE").where(Department.is_active == True)
-    fac_q = select(func.count(Faculty.id)).join(Department, Faculty.department_id == Department.id).where(Department.is_active == True)
-    cls_q = select(func.count(ClassRoom.id)).join(Department, ClassRoom.department_id == Department.id).where(ClassRoom.status == "ACTIVE").where(Department.is_active == True)
+    # 1. Total Enrolled Students, Faculty, Classes in instant scalar queries (Strictly Academic Depts)
+    stu_q = select(func.count(Student.id)).join(Department, Student.department_id == Department.id).where(Student.status == "ACTIVE").where(Department.is_active == True).where(Department.code != "PLACEMENT")
+    fac_q = select(func.count(Faculty.id)).join(Department, Faculty.department_id == Department.id).where(Department.is_active == True).where(Department.code != "PLACEMENT")
+    cls_q = select(func.count(ClassRoom.id)).join(Department, ClassRoom.department_id == Department.id).where(ClassRoom.status == "ACTIVE").where(Department.is_active == True).where(Department.code != "PLACEMENT")
 
     if target_dept_id:
         stu_q = stu_q.where(Student.department_id == target_dept_id)
@@ -91,8 +91,8 @@ async def get_executive_dashboard(
     total_faculty = (await db.execute(fac_q)).scalar() or 0
     total_classes = (await db.execute(cls_q)).scalar() or 0
 
-    # 2. Fast student department lookup map (id -> department_id)
-    students_rows = (await db.execute(select(Student.id, Student.department_id).join(Department, Student.department_id == Department.id).where(Department.is_active == True))).all()
+    # 2. Fast student department lookup map (id -> department_id), academic only
+    students_rows = (await db.execute(select(Student.id, Student.department_id).join(Department, Student.department_id == Department.id).where(Department.is_active == True).where(Department.code != "PLACEMENT"))).all()
     student_dept_map = {sid: did for sid, did in students_rows}
 
     # 3. Today's Classes Marked vs Pending
@@ -190,8 +190,8 @@ async def get_executive_dashboard(
     total_defaulters = critical_defaulters + warning_defaulters
     campus_attendance_pct = round((present_slots / total_slots * 100), 1) if total_slots > 0 else 88.5
 
-    # 6. Consolidated 8-Department Benchmark in 2 single batch queries (Zero N+1)
-    depts_q = select(Department).where(Department.is_active == True).order_by(Department.id)
+    # 6. Consolidated Academic Department Benchmark in 2 single batch queries (Zero N+1)
+    depts_q = select(Department).where(Department.is_active == True).where(Department.code != "PLACEMENT").order_by(Department.id)
     depts = (await db.execute(depts_q)).scalars().all()
     all_classes = (await db.execute(select(ClassRoom.id, ClassRoom.department_id))).all()
 
@@ -321,6 +321,8 @@ async def get_campus_defaulters(
 
     if department_code and department_code.strip().upper() != "ALL":
         stmt = stmt.where(Department.code == department_code.strip().upper())
+    else:
+        stmt = stmt.where(Department.code != "PLACEMENT")
 
     res = await db.execute(stmt)
     rows = res.all()
@@ -402,6 +404,8 @@ async def get_live_attendance_radar(
 
     if dept_code != "ALL":
         stmt = stmt.where(Department.code == dept_code)
+    else:
+        stmt = stmt.where(Department.code != "PLACEMENT")
 
     stmt = stmt.order_by(Department.code, ClassRoom.year, ClassRoom.section)
 
@@ -1227,6 +1231,7 @@ async def executive_export_all_institutional_data(
         .join(Department, Student.department_id == Department.id)
         .outerjoin(ClassRoom, Student.class_id == ClassRoom.id)
         .where(Department.is_active == True)
+        .where(Department.code != "PLACEMENT")
         .order_by(Department.code, ClassRoom.class_code, Student.reg_no)
     )
     stu_rows = (await db.execute(stu_stmt)).all()
@@ -1255,6 +1260,7 @@ async def executive_export_all_institutional_data(
         .join(User, Faculty.user_id == User.id)
         .join(Department, Faculty.department_id == Department.id)
         .where(Department.is_active == True)
+        .where(Department.code != "PLACEMENT")
         .order_by(Department.code, Faculty.faculty_code)
     )
     fac_rows = (await db.execute(fac_stmt)).all()
@@ -1281,6 +1287,7 @@ async def executive_export_all_institutional_data(
         )
         .outerjoin(Department, ClassRoom.department_id == Department.id)
         .outerjoin(User, ClassRoom.incharge_faculty_id == User.id)
+        .where(Department.code != "PLACEMENT")
         .order_by(Department.code, ClassRoom.class_code)
     )
     cls_rows = (await db.execute(cls_stmt)).all()
@@ -1307,6 +1314,7 @@ async def executive_export_all_institutional_data(
             Subject.is_active
         )
         .join(Department, Subject.department_id == Department.id)
+        .where(Department.code != "PLACEMENT")
         .order_by(Department.code, Subject.semester, Subject.subject_code)
     )
     sub_rows = (await db.execute(sub_stmt)).all()
@@ -1321,8 +1329,8 @@ async def executive_export_all_institutional_data(
         ])
     sub_csv = sub_buf.getvalue()
 
-    # 5. Export Departments Master
-    dept_stmt = select(Department).order_by(Department.code)
+    # 5. Export Departments Master (Academic)
+    dept_stmt = select(Department).where(Department.code != "PLACEMENT").order_by(Department.code)
     dept_rows = (await db.execute(dept_stmt)).scalars().all()
 
     dept_buf = io.StringIO()
@@ -1494,6 +1502,7 @@ async def executive_export_single_dataset(
             .join(Department, Student.department_id == Department.id)
             .outerjoin(ClassRoom, Student.class_id == ClassRoom.id)
             .where(Department.is_active == True)
+            .where(Department.code != "PLACEMENT")
             .order_by(Department.code, ClassRoom.class_code, Student.reg_no)
         )
         rows = (await db.execute(stu_stmt)).all()
@@ -1521,6 +1530,7 @@ async def executive_export_single_dataset(
             .join(User, Faculty.user_id == User.id)
             .join(Department, Faculty.department_id == Department.id)
             .where(Department.is_active == True)
+            .where(Department.code != "PLACEMENT")
             .order_by(Department.code, Faculty.faculty_code)
         )
         rows = (await db.execute(fac_stmt)).all()
