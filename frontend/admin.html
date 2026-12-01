@@ -3,6 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <script>
+    (function() {
+      if (!localStorage.getItem('at_token') || !localStorage.getItem('at_role')) {
+        document.documentElement.style.visibility = 'hidden';
+        window.location.replace('index.html');
+      }
+    })();
+  </script>
   <title>AttendTrax – Admin Analytics & Control Panel</title>
   <meta name="description" content="Admin dashboard and analytics for AttendTrax – manage classes, students, faculty, and institutional attendance intelligence." />
   <link rel="stylesheet" href="style.css" />
@@ -363,7 +374,7 @@
   <div class="modal-box" style="max-width:850px;width:96%;max-height:92vh;overflow-y:auto;padding:1.5rem;background:#ffffff;border-radius:var(--radius-lg);box-shadow:0 25px 50px -12px rgba(0,0,0,0.25);">
     
     <!-- Modal Action Controls (Hidden during print) -->
-    <div class="no-print flex items-center justify-between" style="margin-bottom:1.25rem;padding-bottom:0.75rem;border-bottom:1px solid var(--gray-200);">
+    <div class="no-print flex items-center justify-between" style="margin-bottom:1.25rem;padding-bottom:0.75rem;border-bottom:1px solid var(--gray-200);flex-wrap:wrap;gap:0.65rem;">
       <div class="flex items-center gap-2">
         <span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;background:var(--primary-subtle,#eff6ff);color:var(--primary,#1e40af);border-radius:6px;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>
         <div>
@@ -441,7 +452,7 @@
       </div>
     </div>
     <nav class="sidebar-nav">
-      <div class="nav-group-label">Intelligence</div>
+      <div class="nav-group-label" id="nav-group-intelligence">Intelligence</div>
       <div class="nav-item active" data-section="executive" id="nav-executive">
         <span class="nav-icon">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M3 7v1a3 3 0 0 0 6 0V7m0 1a3 3 0 0 0 6 0V7m0 1a3 3 0 0 0 6 0V7H3l2-4h14l2 4M5 21V10.85M19 21V10.85M9 21v-4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v4"/></svg>
@@ -466,8 +477,14 @@
         </span>
         Reports
       </div>
+      <div class="nav-item" data-section="sanctioned-archive" id="nav-sanctioned-archive">
+        <span class="nav-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        </span>
+        Sanctioned Leaves (Dockets)
+      </div>
 
-      <div class="nav-group-label">Academics</div>
+      <div class="nav-group-label" id="nav-group-academics">Academics</div>
       <div class="nav-item" data-section="classes" id="nav-classes">
         <span class="nav-icon">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
@@ -493,7 +510,7 @@
         Subjects
       </div>
 
-      <div class="nav-group-label">Operations</div>
+      <div class="nav-group-label" id="nav-group-operations">Operations</div>
       <div class="nav-item" data-section="import" id="nav-import">
         <span class="nav-icon">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -506,14 +523,8 @@
         </span>
         Leave Approvals
       </div>
-      <div class="nav-item" data-section="sanctioned-archive" id="nav-sanctioned-archive">
-        <span class="nav-icon">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-        </span>
-        Sanctioned Leaves (Dockets)
-      </div>
 
-      <div class="nav-group-label">System</div>
+      <div class="nav-group-label" id="nav-group-system">System</div>
       <div class="nav-item" data-section="bulk" id="nav-bulk">
         <span class="nav-icon">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
@@ -615,17 +626,17 @@
           <div class="flex items-center gap-3">
             <div class="exec-emblem"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="21" x2="21" y2="21"/><line x1="4" y1="10" x2="20" y2="10"/><polyline points="12 3 2 10 22 10 12 3"/><line x1="6" y1="10" x2="6" y2="21"/><line x1="10" y1="10" x2="10" y2="21"/><line x1="14" y1="10" x2="14" y2="21"/><line x1="18" y1="10" x2="18" y2="21"/></svg></div>
             <div>
-              <h2 class="exec-title">Executive Academic Intelligence Cockpit</h2>
+              <h2 class="exec-title" id="exec-title-text">Executive Academic Intelligence Cockpit</h2>
               <div class="exec-sub">
-                <span>Office of the Principal &amp; Vice Principal</span>
+                <span id="exec-subtitle-role">Office of the Principal &amp; Vice Principal</span>
                 <span>·</span>
                 <span class="exec-pill exec-pill-live"><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#ef4444;margin-right:5px;box-shadow:0 0 6px #ef4444;"></span>Live Telemetry Active</span>
                 <span class="exec-pill exec-pill-gold">8 Departments Monitored</span>
               </div>
             </div>
           </div>
-          <div class="flex items-center gap-3" style="flex-wrap:wrap;">
-            <div class="flex items-center gap-2" style="background:rgba(255,255,255,0.14);padding:0.3rem 0.75rem;border-radius:var(--radius-md);border:1px solid rgba(255,255,255,0.25);">
+          <div class="flex items-center gap-3 exec-banner-actions" style="flex-wrap:wrap;">
+            <div class="flex items-center gap-2 exec-banner-filter" style="background:rgba(255,255,255,0.14);padding:0.3rem 0.75rem;border-radius:var(--radius-md);border:1px solid rgba(255,255,255,0.25);">
               <label for="exec-department-filter" style="font-size:0.75rem;font-weight:700;color:#fff;text-transform:uppercase;letter-spacing:0.04em;cursor:pointer;">Branch Filter:</label>
               <select id="exec-department-filter" style="background:#0f172a;color:#fff;border:1px solid rgba(255,255,255,0.35);border-radius:4px;padding:0.3rem 0.65rem;font-size:0.82rem;font-weight:700;cursor:pointer;outline:none;">
                 <option value="ALL">All Departments (College Wide)</option>
@@ -643,6 +654,9 @@
             </div>
             <button type="button" class="btn btn-secondary btn-sm" id="exec-refresh-btn" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.25);">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:3px;"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> Refresh Telemetry
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" id="exec-brief-btn" style="display:none;background:#f59e0b;border-color:#d97706;color:#0f172a;font-weight:700;">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:3px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/></svg> Executive Brief
             </button>
             <button type="button" class="btn btn-primary btn-sm" id="exec-export-naac-btn" style="background:#2563eb;border-color:#3b82f6;">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:3px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Export NAAC Report
@@ -708,7 +722,7 @@
           </div>
 
           <!-- Card 5: Level-2 Faculty Leave Queue -->
-          <div class="exec-kpi-card kpi-purple">
+          <div class="exec-kpi-card kpi-purple" id="exec-leave-kpi-card">
             <div class="exec-kpi-label">
               <span>Executive Sign-Off</span>
               <span class="badge badge-purple" id="exec-leaves-badge">0 Pending</span>
@@ -720,8 +734,81 @@
           </div>
         </div>
 
+        <!-- Board-Exclusive Executive Insights Row (Chairman & CEO) -->
+        <div id="exec-board-insights-row" class="exec-board-grid hidden">
+          <!-- Feature 1: Institutional Health Digest & 1-Click Brief -->
+          <div class="card" id="exec-board-digest-card" style="margin-bottom:0;border-top:3px solid #f59e0b;">
+            <div class="card-header flex items-center justify-between" style="flex-wrap:wrap;gap:0.5rem;">
+              <div>
+                <h3 style="display:flex;align-items:center;gap:0.45rem;color:var(--gray-900);font-size:0.98rem;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/></svg>
+                  Institutional Health Digest
+                </h3>
+                <p class="text-xs text-muted" style="margin-top:0.15rem;">Target benchmark variance, top performers &amp; sanctioned governance count</p>
+              </div>
+              <button type="button" class="btn btn-primary btn-xs" id="exec-brief-export-btn" onclick="exportChairmanExecutiveBrief()" style="background:#0f172a;border-color:#0f172a;font-weight:700;">
+                Print / Export Brief
+              </button>
+            </div>
+            <div class="card-body">
+              <div class="exec-board-mini-grid">
+                <div class="exec-board-stat">
+                  <div class="exec-board-stat-label">Target vs 85% Benchmark</div>
+                  <div class="exec-board-stat-val" id="exec-brief-target-delta">—</div>
+                </div>
+                <div class="exec-board-stat">
+                  <div class="exec-board-stat-label">Sanctioned Leave Dockets</div>
+                  <div class="exec-board-stat-val" id="exec-brief-dockets-count">—</div>
+                </div>
+                <div class="exec-board-stat">
+                  <div class="exec-board-stat-label">Top Performing Branch</div>
+                  <div class="exec-board-stat-val" id="exec-brief-top-dept" style="font-size:0.95rem;">—</div>
+                </div>
+                <div class="exec-board-stat">
+                  <div class="exec-board-stat-label">Needs Attention</div>
+                  <div class="exec-board-stat-val" id="exec-brief-attention-dept" style="font-size:0.95rem;">—</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Feature 2: Placement Readiness & Training Overview -->
+          <div class="card" id="exec-placement-overview-card" style="margin-bottom:0;border-top:3px solid #10b981;">
+            <div class="card-header flex items-center justify-between" style="flex-wrap:wrap;gap:0.5rem;">
+              <div>
+                <h3 style="display:flex;align-items:center;gap:0.45rem;color:var(--gray-900);font-size:0.98rem;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+                  Placement Readiness &amp; Training Overview
+                </h3>
+                <p class="text-xs text-muted" style="margin-top:0.15rem;">Campus placement willingness &amp; training attendance telemetry</p>
+              </div>
+              <span class="badge badge-success" id="exec-place-today-badge">0 Sessions Today</span>
+            </div>
+            <div class="card-body">
+              <div class="exec-board-mini-grid">
+                <div class="exec-board-stat">
+                  <div class="exec-board-stat-label">Willing / Non-Opted</div>
+                  <div class="exec-board-stat-val" id="exec-place-willing">—</div>
+                </div>
+                <div class="exec-board-stat">
+                  <div class="exec-board-stat-label">Training Attendance %</div>
+                  <div class="exec-board-stat-val" id="exec-place-pct" style="color:#059669;">—</div>
+                </div>
+                <div class="exec-board-stat">
+                  <div class="exec-board-stat-label">Today's Training Presence</div>
+                  <div class="exec-board-stat-val" id="exec-place-today-pct">—</div>
+                </div>
+                <div class="exec-board-stat">
+                  <div class="exec-board-stat-label">Top Participating Branches</div>
+                  <div class="exec-board-stat-val" id="exec-place-top-depts" style="font-size:0.85rem;">—</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- Row 2: 8-Department Benchmark Bar Chart & Defaulter Distribution Donut -->
-        <div class="grid grid-cols-3 gap-6" style="margin-bottom:1.5rem;">
+        <div class="grid grid-cols-3 gap-6 exec-main-split" style="margin-bottom:1.5rem;">
           <!-- Left 2 Cols: 8-Department Comparative Benchmark & Table -->
           <div class="card" style="grid-column: span 2; margin-bottom:0;">
             <div class="card-header flex items-center justify-between">
@@ -794,9 +881,9 @@
         </div>
 
         <!-- Row 3: Two Action Consoles -->
-        <div class="grid grid-cols-2 gap-6" style="margin-bottom:1.5rem;">
+        <div class="grid grid-cols-2 gap-6 exec-consoles-split" style="margin-bottom:1.5rem;">
           <!-- Console 1: Level-2 Faculty Leave Sign-Off Console -->
-          <div class="card" style="margin-bottom:0;">
+          <div class="card" id="exec-leave-queue-card" style="margin-bottom:0;">
             <div class="card-header flex items-center justify-between" style="border-left:4px solid #6366f1;">
               <div>
                 <h3 style="display:flex;align-items:center;gap:0.5rem;color:var(--gray-900);">
@@ -814,15 +901,15 @@
           </div>
 
           <!-- Console 2: Today's Live Attendance Radar -->
-          <div class="card" style="margin-bottom:0;">
+          <div class="card" id="exec-radar-card" style="margin-bottom:0;">
             <div class="card-header flex items-center justify-between" style="flex-wrap:wrap;gap:0.5rem;">
               <div>
                 <h3 style="display:flex;align-items:center;gap:0.5rem;color:var(--gray-900);">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:4px;"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg> Today\'s Live Submission Matrix
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:4px;"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg> Today's Live Submission Matrix
                 </h3>
                 <p class="text-xs text-muted" style="margin-top:0.2rem;">Real-time tracking of class attendance submission across all 8 branches</p>
               </div>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2 exec-toolbar-wrap">
                 <select id="exec-radar-filter-dept" class="form-control" style="width:110px;font-size:0.78rem;padding:0.25rem 0.5rem;">
                   <option value="ALL">All Depts (9)</option>
                   <option value="CSE">CSE</option>
@@ -873,7 +960,7 @@
               </h3>
               <p class="text-xs text-muted" style="margin-top:0.25rem;">Students falling below statutory 75% attendance threshold categorized by detention risk</p>
             </div>
-            <div class="flex items-center gap-2" style="flex-wrap:wrap;">
+            <div class="flex items-center gap-2 exec-toolbar-wrap" style="flex-wrap:wrap;">
               <input type="text" id="exec-def-search" class="form-control" placeholder="Search reg no / name..." style="width:180px;font-size:0.8rem;padding:0.35rem 0.65rem;" />
               <select id="exec-def-filter-dept" class="form-control" style="width:120px;font-size:0.8rem;padding:0.35rem 0.65rem;">
                 <option value="ALL">All Branches (9)</option>
@@ -997,7 +1084,7 @@
               </h3>
               <p class="text-xs text-muted" style="margin-top:0.25rem;">Overall attendance intelligence, section comparisons, and subject drilldowns</p>
             </div>
-            <div class="flex items-center gap-2" style="flex-wrap:wrap;">
+            <div class="flex items-center gap-2 exec-toolbar-wrap" style="flex-wrap:wrap;">
               <input type="text" id="section-table-search" class="form-control" placeholder="Search class / section..." style="width:180px;font-size:0.8rem;padding:0.35rem 0.65rem;" />
               <select id="section-filter-year" class="form-control" style="width:130px;font-size:0.8rem;padding:0.35rem 0.65rem;">
                 <option value="ALL">All Years</option>
@@ -2153,10 +2240,10 @@
 
           <div class="card">
             <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;">
-              <div style="display:flex;align-items:center;gap:0.75rem;flex:1;min-width:280px;">
-                <input type="text" id="page-archive-search" class="form-control" placeholder="Search docket ref, faculty name, reason..." style="max-width:320px;">
-                <select id="page-archive-filter-dept" class="form-control" style="max-width:180px;">
-                  <option value="ALL">️ All Departments (10)</option>
+              <div class="exec-toolbar-wrap" style="display:flex;align-items:center;gap:0.75rem;flex:1;flex-wrap:wrap;min-width:0;">
+                <input type="text" id="page-archive-search" class="form-control" placeholder="Search docket ref, faculty name, reason..." style="flex:1 1 200px;max-width:320px;">
+                <select id="page-archive-filter-dept" class="form-control" style="flex:0 1 180px;max-width:180px;">
+                  <option value="ALL">All Departments (10)</option>
                   <option value="CSE">CSE Dept</option>
                   <option value="IT">IT Dept</option>
                   <option value="AIDS">AI &amp; DS</option>
@@ -2704,6 +2791,7 @@
 <script src="api.js"></script>
 <script>
 if (!requireAuth('ADMIN')) { /* redirected */ }
+initAuthLifecycleGuard('ADMIN');
 
 const _currentUserName = getName() || '—';
 document.getElementById('sidebar-name').textContent = _currentUserName;
@@ -2713,6 +2801,8 @@ const _curRole = (getRole() || '').toUpperCase();
 const _rBadge = document.getElementById('sidebar-role-badge');
 if (_rBadge) {
   if (_curRole === 'SUPER_ADMIN') _rBadge.textContent = 'Principal / Super Admin';
+  else if (_curRole === 'CHAIRMAN') _rBadge.textContent = 'Chairman';
+  else if (_curRole === 'CEO') _rBadge.textContent = 'Chief Executive Officer';
   else if (_curRole === 'DEPT_ADMIN') _rBadge.textContent = 'Head of Department';
 }
 const _avatarEl = document.getElementById('sidebar-avatar');
@@ -2821,8 +2911,7 @@ const closeLogout = () => {
 document.getElementById('logout-btn')?.addEventListener('click', openLogout);
 document.getElementById('logout-cancel')?.addEventListener('click', closeLogout);
 document.getElementById('logout-confirm')?.addEventListener('click', () => {
-  clearAuth();
-  window.location.href = 'index.html';
+  performLogout('index.html');
 });
 logoutModal?.addEventListener('click', (e) => {
   if (e.target === logoutModal) closeLogout();
@@ -6103,6 +6192,8 @@ async function loadHodStudentLeaves() {
 }
 
 async function loadAllLeaveQueues() {
+  const role = (getRole() || '').toUpperCase();
+  if (role === 'CHAIRMAN' || role === 'CEO') return;
   await Promise.all([
     loadExecutiveFacultyLeaves(),
     loadHodFacultyLeaves(),
@@ -6156,7 +6247,10 @@ document.getElementById('global-dept-selector')?.addEventListener('change', (e) 
   const activeSection = document.querySelector('.section.active')?.id;
   if (activeSection === 'section-dashboard') {
     loadDashboardAnalytics(dept);
-  } else if (activeSection === 'section-leaves' || activeSection === 'section-executive') {
+  } else if (activeSection === 'section-executive') {
+    if (typeof refreshExecutiveDashboard === 'function') refreshExecutiveDashboard(dept);
+    loadAllLeaveQueues();
+  } else if (activeSection === 'section-leaves') {
     loadAllLeaveQueues();
     if (typeof loadDailyActiveFacultyLeaves === 'function') loadDailyActiveFacultyLeaves();
   } else if (activeSection === 'section-reports') {
@@ -6221,12 +6315,14 @@ document.getElementById('hod-password-form')?.addEventListener('submit', async (
   }
 });
 
-// ── Initial Load: Strict Role-Based Separation (Principal vs HOD Portals) ────
+// ── Initial Load: Strict Role-Based Separation (Principal / Board vs HOD Portals) ────
 (async function initPortalView() {
   try {
     const userRole = (getRole() || '').toUpperCase();
     const curUsername = (getUsername() || '').toLowerCase();
     const isSuperAdmin = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
+    const isBoard = userRole === 'CHAIRMAN' || userRole === 'CEO';
+    const isExecutiveSuite = isSuperAdmin || isBoard;
 
     const navExec = document.getElementById('nav-executive');
     const navDash = document.getElementById('nav-dashboard');
@@ -6241,28 +6337,70 @@ document.getElementById('hod-password-form')?.addEventListener('submit', async (
       });
     };
 
-    if (isSuperAdmin) {
-      // Principal / Super Admin: Macro Institutional Cockpit & Clean Governance
+    if (isExecutiveSuite) {
+      // Principal / Chairman / CEO: Macro Institutional Cockpit
       clericalNavIds.forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
       });
-      // Keep Bulk Setup accessible for Super Admin multi-setup onboarding
-      const navBulk = document.getElementById('nav-bulk');
-      if (navBulk) navBulk.style.display = 'flex';
-      execNavIds.forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.style.display = 'flex';
-      });
       const navSanc = document.getElementById('nav-sanctioned-archive');
       if (navSanc) navSanc.style.display = 'flex';
+
+      if (isBoard) {
+        // Chairman (SaranRaj) & CEO (SujathaMaran): Analytics-Only + Sanctioned Leave Dockets in Intelligence
+        const boardHiddenIds = [
+          'nav-group-academics', 'nav-classes', 'nav-students', 'nav-faculty', 'nav-subjects',
+          'nav-group-operations', 'nav-import', 'nav-leaves',
+          'nav-daily-attendance', 'nav-bulk', 'nav-audit', 'nav-maintenance',
+          'exec-leave-kpi-card', 'exec-leave-queue-card', 'exec-audit-card'
+        ];
+        boardHiddenIds.forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.style.display = 'none';
+        });
+
+        const sysLbl = document.getElementById('nav-group-system');
+        if (sysLbl) sysLbl.textContent = 'Account';
+
+        const briefBtn = document.getElementById('exec-brief-btn');
+        if (briefBtn) briefBtn.style.display = 'inline-flex';
+        const boardRow = document.getElementById('exec-board-insights-row');
+        if (boardRow) boardRow.classList.remove('hidden');
+
+        const radarCard = document.getElementById('exec-radar-card');
+        if (radarCard) radarCard.style.gridColumn = '1 / -1';
+
+        const execTitle = document.getElementById('exec-title-text');
+        const execSub = document.getElementById('exec-subtitle-role');
+        if (userRole === 'CHAIRMAN') {
+          if (execTitle) execTitle.textContent = 'Chairman Executive Analytics Cockpit';
+          if (execSub) execSub.textContent = 'SaranRaj · Office of the Chairman';
+        } else {
+          if (execTitle) execTitle.textContent = 'Chief Executive Officer Analytics Cockpit';
+          if (execSub) execSub.textContent = 'SujathaMaran · Office of the CEO';
+        }
+      } else {
+        // Principal / Super Admin: Full Governance Controls
+        const navBulk = document.getElementById('nav-bulk');
+        if (navBulk) navBulk.style.display = 'flex';
+        execNavIds.forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.style.display = 'flex';
+        });
+      }
 
       document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
       document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
       navExec?.classList.add('active');
       secExec?.classList.add('active');
       const titleEl = document.getElementById('section-title');
-      if (titleEl) titleEl.textContent = secTitles['executive'] || 'Executive Academic Cockpit';
+      if (titleEl) {
+        titleEl.textContent = userRole === 'CHAIRMAN'
+          ? 'Chairman Analytics & Governance'
+          : userRole === 'CEO'
+          ? 'CEO Analytics & Institutional Intelligence'
+          : (secTitles['executive'] || 'Executive Academic Cockpit');
+      }
       
       const deptSel = document.getElementById('global-dept-selector');
       if (deptSel) {
@@ -6274,7 +6412,7 @@ document.getElementById('hod-password-form')?.addEventListener('submit', async (
 
       // Strictly hide PLACEMENT options from Principal / Academic selectors
       hidePlacementOptions();
-      // Hide sec-summary-cards container for Principal login (keep performance table only)
+      // Hide sec-summary-cards container for Principal/Chairman/CEO login (keep performance table only)
       const secCards = document.getElementById('sec-summary-cards-container');
       if (secCards) secCards.style.display = 'none';
     } else {
@@ -6344,7 +6482,9 @@ document.getElementById('hod-password-form')?.addEventListener('submit', async (
       await loadDashboardAnalytics(hodDept === 'PLACEMENT' ? 'ALL' : hodDept);
     }
 
-    await loadAllLeaveQueues();
+    if ((getRole() || '').toUpperCase() !== 'CHAIRMAN' && (getRole() || '').toUpperCase() !== 'CEO') {
+      await loadAllLeaveQueues();
+    }
     startAutoSync();
   } catch (err) {
     console.error('[PORTAL INIT ERROR]', err);

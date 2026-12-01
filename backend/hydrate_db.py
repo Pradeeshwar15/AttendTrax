@@ -63,26 +63,30 @@ async def ensure_hydrated():
             for ld in legacy_depts:
                 ld.is_active = False
 
-            # 2. Institutional Super Admins
+            # 2. Institutional Super Admins & Executive Leadership (Chairman / CEO)
             admin_hashes = {
                 "principal": hash_password("Principal@2026"),
                 "vp": hash_password("VP@2026"),
                 "admin": hash_password("AttendTrax@2026"),
+                "chairman": hash_password("Chairman@2026"),
+                "ceo": hash_password("CEO@2026"),
                 "hod": hash_password("Hod@2026"),
             }
             super_admins = [
-                ("principal", "Dr. Devaraju (Principal)", admin_hashes["principal"]),
-                ("viceprincipal", "Dr. Basker (Vice Principal)", admin_hashes["vp"]),
-                ("admin", "Central System Administrator", admin_hashes["admin"]),
+                ("principal", "Dr. Devaraju (Principal)", admin_hashes["principal"], "SUPER_ADMIN"),
+                ("viceprincipal", "Dr. Basker (Vice Principal)", admin_hashes["vp"], "SUPER_ADMIN"),
+                ("admin", "Central System Administrator", admin_hashes["admin"], "SUPER_ADMIN"),
+                ("chairman", "SaranRaj (Chairman)", admin_hashes["chairman"], "CHAIRMAN"),
+                ("ceo", "SujathaMaran (CEO)", admin_hashes["ceo"], "CEO"),
             ]
-            for uname, fname, pwd_h in super_admins:
+            for uname, fname, pwd_h, role_name in super_admins:
                 stmt = select(User).where(User.username == uname)
                 u = (await session.execute(stmt)).scalar_one_or_none()
                 if not u:
-                    session.add(User(username=uname, full_name=fname, password_hash=pwd_h, role="SUPER_ADMIN", status="ACTIVE"))
+                    session.add(User(username=uname, full_name=fname, password_hash=pwd_h, role=role_name, status="ACTIVE"))
                 else:
                     u.full_name = fname
-                    u.role = "SUPER_ADMIN"
+                    u.role = role_name
                     u.status = "ACTIVE"
 
             # 3. Department HODs

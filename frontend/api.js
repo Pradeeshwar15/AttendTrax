@@ -242,7 +242,7 @@ async function apiFetch(path, options = {}) {
   if (res.status === 401 && !path.includes('/auth/login')) {
     clearAuth();
     clearClientCache();
-    window.location.href = 'index.html';
+    window.location.replace('index.html');
     throw new Error('Session expired. Please login again.');
   }
 
@@ -389,13 +389,16 @@ function requireAuth(expectedRole) {
   const token = getToken();
   const role  = (getRole() || '').toUpperCase();
   if (!token || !role) {
-    window.location.href = 'index.html';
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.style.visibility = 'hidden';
+    }
+    window.location.replace('index.html');
     return false;
   }
   if (expectedRole) {
     const exp = expectedRole.toUpperCase();
     let isAllowed = false;
-    if (exp === 'ADMIN' && (role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'DEPT_ADMIN' || role === 'WARDEN')) {
+    if (exp === 'ADMIN' && (role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'DEPT_ADMIN' || role === 'WARDEN' || role === 'CHAIRMAN' || role === 'CEO')) {
       isAllowed = true;
     } else if (exp === 'FACULTY' && (role === 'FACULTY' || role === 'CLASS_INCHARGE' || role === 'DEPT_ADMIN' || role === 'ADMIN' || role === 'SUPER_ADMIN')) {
       isAllowed = true;
@@ -406,18 +409,108 @@ function requireAuth(expectedRole) {
     }
 
     if (!isAllowed) {
-      const pages = { 
-        SUPER_ADMIN: 'admin.html', 
-        DEPT_ADMIN: 'admin.html', 
-        ADMIN: 'admin.html', 
+      const pages = {
+        SUPER_ADMIN: 'admin.html',
+        DEPT_ADMIN: 'admin.html',
+        ADMIN: 'admin.html',
+        CHAIRMAN: 'admin.html',
+        CEO: 'admin.html',
         WARDEN: 'gatepass.html',
-        FACULTY: 'faculty.html', 
-        CLASS_INCHARGE: 'faculty.html', 
-        STUDENT: 'student.html' 
+        FACULTY: 'faculty.html',
+        CLASS_INCHARGE: 'faculty.html',
+        STUDENT: 'student.html'
       };
-      window.location.href = pages[role] || 'index.html';
+      if (typeof document !== 'undefined' && document.documentElement) {
+        document.documentElement.style.visibility = 'hidden';
+      }
+      window.location.replace(pages[role] || 'index.html');
       return false;
     }
   }
   return true;
 }
+
+async function performLogout(redirectUrl = 'index.html') {
+  const token = getToken();
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.style.visibility = 'hidden';
+  }
+  clearAuth();
+  clearClientCache();
+  try { sessionStorage.clear(); } catch (e) {}
+
+  if (token) {
+    try {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const t = ctrl ? setTimeout(() => ctrl.abort(), 300) : null;
+      await fetch(`${API_BASE}/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        keepalive: true,
+        ...(ctrl ? { signal: ctrl.signal } : {}),
+      }).catch(() => {});
+      if (t) clearTimeout(t);
+    } catch (e) {}
+  }
+
+  window.location.replace(redirectUrl);
+}
+
+function initAuthLifecycleGuard(expectedRole) {
+  const enforceActiveSession = async (fromBfcache = false) => {
+    if (!requireAuth(expectedRole)) return false;
+
+    if (fromBfcache) {
+      const tok = getToken();
+      if (!tok) {
+        document.documentElement.style.visibility = 'hidden';
+        window.location.replace('index.html');
+        return false;
+      }
+      try {
+        const res = await fetch(`${API_BASE}/auth/session`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${tok}`, 'Cache-Control': 'no-store' },
+          cache: 'no-store',
+        });
+        if (res.status === 401) {
+          clearAuth();
+          clearClientCache();
+          document.documentElement.style.visibility = 'hidden';
+          window.location.replace('index.html');
+          return false;
+        }
+      } catch (e) {
+        // Offline / wakeup fallback already checked local token above
+      }
+    }
+    if (document.documentElement) {
+      document.documentElement.style.visibility = '';
+    }
+    return true;
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pageshow', (event) => {
+      enforceActiveSession(Boolean(event.persisted));
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        enforceActiveSession(false);
+      }
+    });
+    window.addEventListener('storage', (event) => {
+      if (event.key === 'at_token' && !event.newValue) {
+        clearClientCache();
+        if (document.documentElement) document.documentElement.style.visibility = 'hidden';
+        window.location.replace('index.html');
+      }
+    });
+    // Empty unload listener hints older browsers not to preserve authenticated pages in bfcache
+    window.addEventListener('unload', () => {});
+  }
+}
+
+window.requireAuth = requireAuth;
+window.performLogout = performLogout;
+window.initAuthLifecycleGuard = initAuthLifecycleGuard;

@@ -515,7 +515,7 @@ async def check_slot(
 @router.get("/reports/class/{class_id}")
 async def get_class_report(
     class_id: str,
-    current_user: dict = _faculty_dep,
+    current_user: dict = Depends(require_role("FACULTY", "ADMIN", "CLASS_INCHARGE", "DEPT_ADMIN", "SUPER_ADMIN", "CHAIRMAN", "CEO")),
     db: AsyncSession = Depends(get_db),
 ):
     """Return attendance matrix and student performance stats with sub-10ms SQL response."""

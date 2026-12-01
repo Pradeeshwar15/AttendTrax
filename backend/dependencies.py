@@ -6,7 +6,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 
-from auth import decode_token
+from auth import decode_token, is_token_revoked
 from config import get_settings
 from database import get_session_factory
 from models import User, Student, ClassRoom, Department
@@ -23,6 +23,11 @@ async def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token.",
+        )
+    if is_token_revoked(payload):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session signed out. Please login again.",
         )
     username = payload.get("sub")
     if not username:

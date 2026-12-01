@@ -1,11 +1,6 @@
 // AttendTrax Service Worker
-const CACHE_NAME = 'attendtrax-v1';
+const CACHE_NAME = 'attendtrax-v2';
 const STATIC_ASSETS = [
-  '/',
-  '/index.html',
-  '/faculty.html',
-  '/admin.html',
-  '/student.html',
   '/style.css',
   '/api.js',
   '/manifest.json'
@@ -33,7 +28,15 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
-  if (e.request.url.includes('/api/') || e.request.url.includes('onrender.com')) return;
+  if (
+    e.request.mode === 'navigate' ||
+    e.request.url.endsWith('.html') ||
+    e.request.url.includes('/api/') ||
+    e.request.url.includes('/auth/') ||
+    e.request.url.includes('onrender.com')
+  ) {
+    return;
+  }
 
   e.respondWith(
     fetch(e.request).catch(() => caches.match(e.request))

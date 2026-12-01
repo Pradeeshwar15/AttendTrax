@@ -20,13 +20,15 @@ from auth import verify_password
 from models import (
     Department, User, ClassRoom, Student, Faculty, Subject,
     AttendanceSession, AttendanceRecord, FacultyLeave, AuditLog,
-    StudentLeave, FacultyAllocation, HostelGatePass, Notification
+    StudentLeave, FacultyAllocation, HostelGatePass, Notification,
+    PlacementAttendance
 )
 from routers.admin_router import _ADMIN_ANALYTICS_CACHE
 
 router = APIRouter(prefix="/admin/executive", tags=["Executive Principal Intelligence"])
 
 _exec_dep = Depends(require_role("SUPER_ADMIN", "ADMIN"))
+_exec_read_dep = Depends(require_role("SUPER_ADMIN", "ADMIN", "CHAIRMAN", "CEO"))
 
 # ── High-Speed In-Memory Cache (15s TTL) ────────────────────────────────────
 _DASHBOARD_CACHE: Dict[str, tuple[float, dict]] = {}
@@ -49,7 +51,7 @@ class BatchSignOffRequest(BaseModel):
 async def get_executive_dashboard(
     target_date: Optional[date] = None,
     department_code: Optional[str] = None,
-    current_user: dict = _exec_dep,
+    current_user: dict = _exec_read_dep,
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -60,7 +62,9 @@ async def get_executive_dashboard(
     query_date = target_date or date.today()
     dept_code = (department_code or "ALL").strip().upper()
     is_all_depts = dept_code in ("", "ALL")
-    cache_key = f"{query_date}_{dept_code}"
+    user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    is_board = user_role in ("CHAIRMAN", "CEO")
+    cache_key = f"{query_date}_{dept_code}_{'BOARD' if is_board else 'EXEC'}"
     now = time.time()
 
     if cache_key in _DASHBOARD_CACHE:
@@ -249,6 +253,116 @@ async def get_executive_dashboard(
         {"hour": "H8", "label": "03:15 - 04:00", "presence_pct": round(campus_attendance_pct * 0.95, 1)},
     ]
 
+    # 8. Executive Brief Metrics (Target 85%, Top/Attention Depts, Sanctioned Dockets Count)
+    sanctioned_q = select(func.count(FacultyLeave.id)).where(FacultyLeave.final_status == "APPROVED")
+    if target_dept_id:
+        sanctioned_q = sanctioned_q.where(FacultyLeave.department_id == target_dept_id)
+    sanctioned_dockets_count = (await db.execute(sanctioned_q)).scalar() or 0
+
+    target_pct = 85.0
+    top_dept = department_benchmarks[0] if department_benchmarks else None
+    attention_dept = department_benchmarks[-1] if len(department_benchmarks) > 1 else top_dept
+    executive_brief = {
+        "target_pct": target_pct,
+        "target_delta": round(campus_attendance_pct - target_pct, 1),
+        "sanctioned_dockets_count": sanctioned_dockets_count,
+        "top_dept": {
+            "code": top_dept["code"],
+            "name": top_dept["name"],
+            "attendance_pct": top_dept["attendance_pct"],
+            "student_count": top_dept["student_count"],
+        } if top_dept else None,
+        "attention_dept": {
+            "code": attention_dept["code"],
+            "name": attention_dept["name"],
+            "attendance_pct": attention_dept["attendance_pct"],
+            "defaulter_count": attention_dept["defaulter_count"],
+        } if attention_dept else None,
+    }
+
+    # 9. Board-Exclusive Placement Readiness & Training Overview (Chairman / CEO only)
+    placement_summary = None
+    if is_board:
+        will_q = (
+            select(
+                Student.placement_willingness,
+                func.count(Student.id).label("cnt"),
+            )
+            .join(Department, Student.department_id == Department.id)
+            .where(Student.status == "ACTIVE")
+            .where(Department.is_active == True)
+            .where(Department.code != "PLACEMENT")
+            .group_by(Student.placement_willingness)
+        )
+        if target_dept_id:
+            will_q = will_q.where(Student.department_id == target_dept_id)
+        will_rows = (await db.execute(will_q)).all()
+        willing_students = 0
+        non_opted_students = 0
+        for w_val, w_cnt in will_rows:
+            if str(w_val or "active").lower() == "inactive":
+                non_opted_students += int(w_cnt or 0)
+            else:
+                willing_students += int(w_cnt or 0)
+
+        p_agg_q = (
+            select(
+                Department.code,
+                func.count(PlacementAttendance.id).label("tot"),
+                func.sum(case((PlacementAttendance.status.in_(["P", "OD"]), 1), else_=0)).label("att"),
+            )
+            .join(Student, PlacementAttendance.student_id == Student.id)
+            .join(Department, Student.department_id == Department.id)
+            .where(Department.is_active == True)
+            .where(Department.code != "PLACEMENT")
+            .group_by(Department.code)
+        )
+        if target_dept_id:
+            p_agg_q = p_agg_q.where(Student.department_id == target_dept_id)
+        p_dept_rows = (await db.execute(p_agg_q)).all()
+
+        p_tot_all = 0
+        p_att_all = 0
+        p_top_depts = []
+        for d_code_p, p_tot, p_att in p_dept_rows:
+            p_tot_i = int(p_tot or 0)
+            p_att_i = int(p_att or 0)
+            p_tot_all += p_tot_i
+            p_att_all += p_att_i
+            if p_tot_i > 0:
+                p_top_depts.append({
+                    "code": d_code_p,
+                    "attendance_pct": round((p_att_i / p_tot_i) * 100, 1),
+                    "total_records": p_tot_i,
+                })
+        p_top_depts.sort(key=lambda x: x["attendance_pct"], reverse=True)
+
+        p_today_q = (
+            select(
+                func.count(PlacementAttendance.id).label("tot"),
+                func.sum(case((PlacementAttendance.status.in_(["P", "OD"]), 1), else_=0)).label("att"),
+                func.count(func.distinct(func.concat(PlacementAttendance.class_id, "_", PlacementAttendance.slot_type))).label("sess_cnt"),
+            )
+            .join(Student, PlacementAttendance.student_id == Student.id)
+            .where(PlacementAttendance.attendance_date == query_date)
+        )
+        if target_dept_id:
+            p_today_q = p_today_q.where(Student.department_id == target_dept_id)
+        p_td_row = (await db.execute(p_today_q)).first()
+        p_td_tot = int((p_td_row.tot if p_td_row else 0) or 0)
+        p_td_att = int((p_td_row.att if p_td_row else 0) or 0)
+        p_td_sess = int((p_td_row.sess_cnt if p_td_row else 0) or 0)
+
+        placement_summary = {
+            "willing_students": willing_students,
+            "non_opted_students": non_opted_students,
+            "overall_attendance_pct": round((p_att_all / p_tot_all) * 100, 1) if p_tot_all > 0 else 0.0,
+            "total_records": p_tot_all,
+            "today_sessions_count": p_td_sess,
+            "today_attendance_pct": round((p_td_att / p_td_tot) * 100, 1) if p_td_tot > 0 else 0.0,
+            "top_departments": p_top_depts[:3],
+        }
+
     payload = {
         "status": "success",
         "query_date": str(query_date),
@@ -275,7 +389,9 @@ async def get_executive_dashboard(
             "safe": safe_students,
             "warning": warning_defaulters,
             "critical": critical_defaulters,
-        }
+        },
+        "executive_brief": executive_brief,
+        "placement_summary": placement_summary,
     }
 
     _DASHBOARD_CACHE[cache_key] = (now, payload)
@@ -286,7 +402,7 @@ async def get_executive_dashboard(
 async def get_campus_defaulters(
     department_code: Optional[str] = None,
     risk_filter: Optional[str] = None,  # "CRITICAL", "WARNING", or None
-    current_user: dict = _exec_dep,
+    current_user: dict = _exec_read_dep,
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -361,7 +477,7 @@ async def get_campus_defaulters(
 async def get_live_attendance_radar(
     target_date: Optional[date] = None,
     department_code: Optional[str] = None,
-    current_user: dict = _exec_dep,
+    current_user: dict = _exec_read_dep,
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -518,7 +634,7 @@ async def get_executive_pending_leaves(
 @router.get("/leaves/sanctioned-archive")
 async def get_executive_sanctioned_leaves(
     department_code: Optional[str] = None,
-    current_user: dict = Depends(require_role("SUPER_ADMIN", "ADMIN", "DEPT_ADMIN")),
+    current_user: dict = Depends(require_role("SUPER_ADMIN", "ADMIN", "DEPT_ADMIN", "CHAIRMAN", "CEO")),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -613,7 +729,7 @@ async def get_executive_sanctioned_leaves(
 @router.get("/leaves/{leave_id}/sanction-docket")
 async def get_leave_sanction_docket(
     leave_id: int,
-    current_user: dict = Depends(require_role("SUPER_ADMIN", "ADMIN", "DEPT_ADMIN", "FACULTY", "CLASS_INCHARGE")),
+    current_user: dict = Depends(require_role("SUPER_ADMIN", "ADMIN", "DEPT_ADMIN", "FACULTY", "CLASS_INCHARGE", "CHAIRMAN", "CEO")),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -1201,7 +1317,7 @@ async def executive_purge_academic_cohorts(
 
 @router.get("/export-all")
 async def executive_export_all_institutional_data(
-    current_user: dict = _exec_dep,
+    current_user: dict = _exec_read_dep,
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -1483,7 +1599,7 @@ async def executive_export_all_institutional_data(
 @router.get("/export")
 async def executive_export_single_dataset(
     dataset: str = "students",
-    current_user: dict = _exec_dep,
+    current_user: dict = _exec_read_dep,
     db: AsyncSession = Depends(get_db),
 ):
     """Export single CSV dataset (students, faculty, or attendance)."""

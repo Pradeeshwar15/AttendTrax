@@ -43,6 +43,7 @@ def _classes_match(a: str, b: str) -> bool:
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
 _admin_dep = Depends(require_role("ADMIN", "SUPER_ADMIN", "DEPT_ADMIN"))
+_admin_read_dep = Depends(require_role("ADMIN", "SUPER_ADMIN", "DEPT_ADMIN", "CHAIRMAN", "CEO"))
 _super_admin_dep = Depends(require_role("ADMIN", "SUPER_ADMIN"))
 
 
@@ -181,7 +182,7 @@ class AddClassRequest(BaseModel):
 
 @router.get("/classes")
 async def list_all_classes(
-    current_user: dict = _admin_dep,
+    current_user: dict = _admin_read_dep,
     db: AsyncSession = Depends(get_db)
 ):
     user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
@@ -692,7 +693,7 @@ async def list_all_students(
 @router.get("/classes/{class_id}/students")
 async def list_students(
     class_id: str,
-    _=_admin_dep,
+    _=_admin_read_dep,
     db: AsyncSession = Depends(get_db)
 ):
     clean_cid = class_id.strip().upper()
@@ -1384,7 +1385,7 @@ async def _filter_analytics_by_dept(raw_data: dict, dept_code: str, db: AsyncSes
 async def get_analytics(
     bypass: bool = False,
     department_code: Optional[str] = None,
-    current_user: dict = _admin_dep,
+    current_user: dict = _admin_read_dep,
     db: AsyncSession = Depends(get_db),
 ):
     user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
@@ -1421,7 +1422,7 @@ async def get_analytics(
 @router.get("/reports/class/{class_id}")
 async def class_report(
     class_id: str,
-    current_user: dict = _admin_dep,
+    current_user: dict = _admin_read_dep,
     db: AsyncSession = Depends(get_db)
 ):
     user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
@@ -1447,7 +1448,7 @@ async def class_matrix_report(
     class_id: str,
     month: Optional[int] = None,
     year: Optional[int] = None,
-    current_user: dict = _admin_dep,
+    current_user: dict = _admin_read_dep,
     db: AsyncSession = Depends(get_db)
 ):
     """Generates Day 1 to Day 31 detailed attendance matrix register for class and month."""
@@ -1472,7 +1473,7 @@ async def class_matrix_report(
 @router.get("/reports/student/{reg_no}")
 async def student_report(
     reg_no: str,
-    current_user: dict = _admin_dep,
+    current_user: dict = _admin_read_dep,
     db: AsyncSession = Depends(get_db)
 ):
     clean_rn = str(reg_no).strip()
@@ -1632,7 +1633,7 @@ async def get_daily_status_students_api(
     date: str,
     status: str = "A",
     department_code: Optional[str] = None,
-    current_user: dict = _admin_dep,
+    current_user: dict = _admin_read_dep,
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -1659,7 +1660,7 @@ async def export_daily_status_students_csv(
     date: str,
     status: str = "A",
     department_code: Optional[str] = None,
-    current_user: dict = _admin_dep,
+    current_user: dict = _admin_read_dep,
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -2319,7 +2320,7 @@ async def export_class_attendance_matrix_csv(
     class_id: str,
     month: Optional[int] = None,
     year: Optional[int] = None,
-    current_user: dict = _admin_dep,
+    current_user: dict = _admin_read_dep,
     db: AsyncSession = Depends(get_db)
 ):
     """Generates and downloads the detailed Day 1 to Day 31 daily attendance matrix register CSV."""

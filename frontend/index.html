@@ -433,23 +433,40 @@
 
 <script src="api.js"></script>
 <script>
+  const ROLE_HOME_PAGES = {
+    ADMIN: 'admin.html',
+    SUPER_ADMIN: 'admin.html',
+    DEPT_ADMIN: 'admin.html',
+    CHAIRMAN: 'admin.html',
+    CEO: 'admin.html',
+    WARDEN: 'gatepass.html',
+    FACULTY: 'faculty.html',
+    CLASS_INCHARGE: 'faculty.html',
+    STUDENT: 'student.html'
+  };
+
   // Redirect if already logged in
-  (function() {
+  function redirectIfAuthenticated() {
     const token = getToken();
     const role  = getRole();
     if (token && role) {
-      const pages = { 
-        ADMIN: 'admin.html', 
-        SUPER_ADMIN: 'admin.html', 
-        DEPT_ADMIN: 'admin.html', 
-        WARDEN: 'gatepass.html', 
-        FACULTY: 'faculty.html', 
-        CLASS_INCHARGE: 'faculty.html', 
-        STUDENT: 'student.html' 
-      };
-      window.location.href = pages[role.toUpperCase()] || 'index.html';
+      window.location.replace(ROLE_HOME_PAGES[role.toUpperCase()] || 'index.html');
     }
-  })();
+  }
+  redirectIfAuthenticated();
+
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) {
+      document.getElementById('login-form')?.reset();
+      const errEl = document.getElementById('login-error');
+      if (errEl) errEl.classList.add('hidden');
+      const btn = document.getElementById('login-btn');
+      const btnText = document.getElementById('btn-text');
+      if (btn) btn.disabled = false;
+      if (btnText) btnText.textContent = 'Sign In';
+    }
+    redirectIfAuthenticated();
+  });
 
   // Password toggle with SVG icons
   document.getElementById('toggle-pw').addEventListener('click', () => {
@@ -489,17 +506,8 @@
 
       showToast(`Welcome, ${data.name}!`, 'success', 2000);
 
-      const pages = { 
-        ADMIN: 'admin.html', 
-        SUPER_ADMIN: 'admin.html', 
-        DEPT_ADMIN: 'admin.html', 
-        WARDEN: 'gatepass.html', 
-        FACULTY: 'faculty.html', 
-        CLASS_INCHARGE: 'faculty.html', 
-        STUDENT: 'student.html' 
-      };
       setTimeout(() => {
-        window.location.href = pages[data.role.toUpperCase()] || 'index.html';
+        window.location.replace(ROLE_HOME_PAGES[data.role.toUpperCase()] || 'index.html');
       }, 700);
     } catch (err) {
       errEl.textContent = err.message;

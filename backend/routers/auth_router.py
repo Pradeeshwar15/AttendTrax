@@ -5,9 +5,10 @@ import time
 import threading
 from typing import Dict, List
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
-from auth import verify_password, create_access_token, hash_password
+from auth import verify_password, create_access_token, hash_password, revoke_token
 from config import get_settings
 from database import get_session_factory
 from dependencies import get_current_user
@@ -223,4 +224,37 @@ async def change_password(
         await session.commit()
 
     return {"message": "Password changed successfully!"}
+
+
+_optional_bearer = HTTPBearer(auto_error=False)
+
+
+@router.post("/logout")
+async def logout(
+    response: Response,
+    credentials: HTTPAuthorizationCredentials = Depends(_optional_bearer),
+):
+    """Revoke the caller's active JWT and mark response non-cacheable."""
+    revoked = False
+    if credentials and credentials.credentials:
+        revoked = revoke_token(credentials.credentials)
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+    response.headers["Pragma"] = "no-cache"
+    return {"status": "signed_out", "revoked": revoked}
+
+
+@router.get("/session")
+async def verify_session(
+    response: Response,
+    current_user: dict = Depends(get_current_user),
+):
+    """Lightweight session verification endpoint used after bfcache / tab resume."""
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+    response.headers["Pragma"] = "no-cache"
+    return {
+        "authenticated": True,
+        "role": current_user.get("role"),
+        "username": current_user.get("Username"),
+        "name": current_user.get("Name"),
+    }
 

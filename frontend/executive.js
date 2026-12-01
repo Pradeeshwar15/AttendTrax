@@ -142,12 +142,18 @@ function initNotificationsUI() {
   setInterval(fetchInAppNotifications, 30000);
 }
 
+function isBoardRole() {
+  const r = (typeof getRole === 'function' ? getRole() : '') || '';
+  const up = r.toUpperCase();
+  return up === 'CHAIRMAN' || up === 'CEO';
+}
+
 // ── Initialize Executive View ──────────────────────────────────────────────
 async function initExecutivePortal() {
   initNotificationsUI();
 
   const role = (getRole() || '').toUpperCase();
-  const isExec = role === 'SUPER_ADMIN' || role === 'ADMIN';
+  const isExec = role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'CHAIRMAN' || role === 'CEO';
 
   const execNav = document.getElementById('nav-executive');
   const execSection = document.getElementById('section-executive');
@@ -202,15 +208,21 @@ async function refreshExecutiveDashboard(deptCode) {
     renderDepartmentBenchmark(res.department_benchmarks, _currentExecutiveDept);
     renderDefaulterDonut(res.defaulter_distribution);
     renderHourlyTelemetry(res.hourly_telemetry);
+    if (isBoardRole()) {
+      renderBoardExecutiveBrief(res);
+      renderPlacementSummaryCard(res.placement_summary);
+    }
 
     // Simultaneously load queues scoped strictly to the selected department
-    await Promise.all([
-      loadExecutiveLeavesQueue(_currentExecutiveDept),
+    const loaders = [
       loadLiveRadarGrid(_currentExecutiveDept),
       loadExecutiveDefaultersTable(_currentExecutiveDept),
       loadSanctionedLeavesArchive(_currentExecutiveDept),
-      loadExecutiveAuditLogs()
-    ]);
+    ];
+    if (!isBoardRole()) {
+      loaders.push(loadExecutiveLeavesQueue(_currentExecutiveDept), loadExecutiveAuditLogs());
+    }
+    await Promise.all(loaders);
 
     const deptLabel = _currentExecutiveDept === 'ALL' ? 'College-wide Institutional View' : `${_currentExecutiveDept} Department`;
     showToast(`Executive intelligence refreshed for ${deptLabel}`, 'success', 1800);
@@ -660,6 +672,8 @@ function renderLiveRadarTable(classes) {
 
     const actionBtn = c.is_marked
       ? '<span class="text-xs text-muted">Complete</span>'
+      : isBoardRole()
+      ? '<span class="text-xs text-warning font-semibold">Pending</span>'
       : `<button type="button" class="btn btn-secondary btn-xs" onclick="nudgeDepartmentHOD('${c.department}', '${c.class_code}')" style="display:inline-flex;align-items:center;gap:0.25rem;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg> Nudge HOD</button>`;
 
     return `
@@ -1098,8 +1112,13 @@ function setupExecutiveEventListeners() {
   const batchApproveBtn = document.getElementById('exec-batch-approve-btn');
   if (batchApproveBtn) batchApproveBtn.addEventListener('click', handleBatchExecutiveApproval);
 
-  // Initialize System Maintenance & Danger Zone section
-  initSystemMaintenanceSection();
+  // Initialize System Maintenance & Danger Zone section (Super Admin / Principal only)
+  if (!isBoardRole()) {
+    initSystemMaintenanceSection();
+  }
+
+  const briefBannerBtn = document.getElementById('exec-brief-btn');
+  if (briefBannerBtn) briefBannerBtn.addEventListener('click', exportChairmanExecutiveBrief);
 
   // Radar Filters
   const radarDept = document.getElementById('exec-radar-filter-dept');
@@ -2125,10 +2144,149 @@ async function selectAndLoadClassReport(classId) {
   document.getElementById('report-result')?.scrollIntoView({ behavior: 'smooth' });
 }
 
+// ── Board Features: Institutional Health Digest & Placement Readiness ────────
+function renderBoardExecutiveBrief(res) {
+  const brief = res?.executive_brief;
+  const kpis = res?.kpis || {};
+  if (!brief) return;
+
+  const deltaEl = document.getElementById('exec-brief-target-delta');
+  const docketsEl = document.getElementById('exec-brief-dockets-count');
+  const topEl = document.getElementById('exec-brief-top-dept');
+  const attEl = document.getElementById('exec-brief-attention-dept');
+
+  if (deltaEl) {
+    const d = Number(brief.target_delta || 0);
+    const sign = d >= 0 ? '+' : '';
+    deltaEl.textContent = `${sign}${d}% (${kpis.campus_attendance_pct || 0}% vs ${brief.target_pct || 85}%)`;
+    deltaEl.style.color = d >= 0 ? '#059669' : '#dc2626';
+  }
+  if (docketsEl) {
+    docketsEl.textContent = `${brief.sanctioned_dockets_count || 0} Approved (${kpis.faculty_on_leave_today || 0} Away Today)`;
+  }
+  if (topEl) {
+    topEl.textContent = brief.top_dept
+      ? `${brief.top_dept.code} · ${brief.top_dept.attendance_pct}%`
+      : '—';
+    topEl.style.color = '#059669';
+  }
+  if (attEl) {
+    attEl.textContent = brief.attention_dept
+      ? `${brief.attention_dept.code} · ${brief.attention_dept.attendance_pct}% (${brief.attention_dept.defaulter_count || 0} risk)`
+      : '—';
+    attEl.style.color = '#d97706';
+  }
+}
+
+function renderPlacementSummaryCard(placement) {
+  const badgeEl = document.getElementById('exec-place-today-badge');
+  const willingEl = document.getElementById('exec-place-willing');
+  const pctEl = document.getElementById('exec-place-pct');
+  const tdPctEl = document.getElementById('exec-place-today-pct');
+  const topEl = document.getElementById('exec-place-top-depts');
+  if (!placement) return;
+
+  if (badgeEl) badgeEl.textContent = `${placement.today_sessions_count || 0} Sessions Today`;
+  if (willingEl) willingEl.textContent = `${placement.willing_students || 0} Willing / ${placement.non_opted_students || 0} Not Opted`;
+  if (pctEl) pctEl.textContent = `${placement.overall_attendance_pct || 0}%`;
+  if (tdPctEl) tdPctEl.textContent = placement.today_sessions_count > 0 ? `${placement.today_attendance_pct || 0}% Today` : 'No sessions today';
+  if (topEl) {
+    const list = placement.top_departments || [];
+    topEl.textContent = list.length
+      ? list.map(d => `${d.code} (${d.attendance_pct}%)`).join(', ')
+      : 'No records yet';
+  }
+}
+
+function exportChairmanExecutiveBrief() {
+  const data = _executiveDataCache;
+  if (!data) {
+    showToast('Executive telemetry is still loading. Please try again in a moment.', 'warning');
+    return;
+  }
+
+  const k = data.kpis || {};
+  const b = data.executive_brief || {};
+  const p = data.placement_summary || null;
+  const benchmarks = (data.department_benchmarks || []).filter(d => (d.code || '').toUpperCase() !== 'PLACEMENT');
+  const roleLabel = (getRole() || '').toUpperCase() === 'CHAIRMAN' ? 'Office of the Chairman (SaranRaj)' : 'Office of the CEO (SujathaMaran)';
+  const todayStr = data.query_date || new Date().toISOString().slice(0, 10);
+
+  const deptRows = benchmarks.map((d, i) => `
+    <tr>
+      <td>#${i + 1}</td>
+      <td><strong>${_esc(d.code)}</strong> — ${_esc(d.name)}</td>
+      <td style="text-align:right;">${d.student_count}</td>
+      <td style="text-align:right;">${d.class_count}</td>
+      <td style="text-align:right;"><strong>${d.attendance_pct}%</strong></td>
+      <td style="text-align:right;">${d.defaulter_count}</td>
+    </tr>
+  `).join('');
+
+  const html = `<!DOCTYPE html>
+  <html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>AttendTrax Executive Brief - ${_esc(todayStr)}</title>
+    <style>
+      body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 24px; line-height: 1.45; }
+      h1 { margin: 0 0 4px; font-size: 20px; }
+      .sub { color: #475569; font-size: 12px; margin-bottom: 18px; border-bottom: 2px solid #0f172a; padding-bottom: 10px; }
+      .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 18px; }
+      .kpi { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; background: #f8fafc; }
+      .kpi-l { font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; }
+      .kpi-v { font-size: 18px; font-weight: 800; margin-top: 4px; }
+      table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
+      th, td { border: 1px solid #cbd5e1; padding: 7px 8px; text-align: left; }
+      th { background: #0f172a; color: #fff; font-size: 11px; }
+      .box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; margin-top: 16px; background: #f8fafc; }
+      @media print { .no-print { display: none; } body { margin: 12mm; } }
+    </style>
+  </head>
+  <body>
+    <div class="no-print" style="margin-bottom:12px;">
+      <button onclick="window.print()" style="padding:8px 16px;background:#0f172a;color:#fff;border:none;border-radius:5px;font-weight:700;cursor:pointer;">Print / Save as PDF</button>
+    </div>
+    <h1>Adhi College of Engineering &amp; Technology — Executive Governance Brief</h1>
+    <div class="sub">${_esc(roleLabel)} · Date: ${_esc(todayStr)} · Scope: ${_esc(data.department_name || 'College-Wide')}</div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-l">Campus Attendance</div><div class="kpi-v">${k.campus_attendance_pct || 0}%</div></div>
+      <div class="kpi"><div class="kpi-l">Enrolled Students</div><div class="kpi-v">${k.total_students || 0}</div></div>
+      <div class="kpi"><div class="kpi-l">Today's Compliance</div><div class="kpi-v">${k.classes_marked_today || 0} / ${k.total_classes || 0} (${k.today_compliance_pct || 0}%)</div></div>
+      <div class="kpi"><div class="kpi-l">At-Risk (&lt;75%)</div><div class="kpi-v">${k.total_defaulters || 0} (${k.critical_defaulters || 0} Critical)</div></div>
+    </div>
+
+    <h3 style="margin:12px 0 6px;font-size:14px;">Academic Department Performance Ranking</h3>
+    <table>
+      <thead>
+        <tr><th>Rank</th><th>Department</th><th style="text-align:right;">Students</th><th style="text-align:right;">Sections</th><th style="text-align:right;">Attendance %</th><th style="text-align:right;">Defaulters</th></tr>
+      </thead>
+      <tbody>${deptRows}</tbody>
+    </table>
+
+    <div class="box">
+      <strong>Governance &amp; Leave Summary:</strong> ${b.sanctioned_dockets_count || 0} officially sanctioned faculty leave dockets on record; ${k.faculty_on_leave_today || 0} faculty away on approved leave today.
+      ${p ? `<br/><strong>Placement Readiness:</strong> ${p.willing_students || 0} Willing vs ${p.non_opted_students || 0} Not Opted students · Overall Placement Training Attendance: <strong>${p.overall_attendance_pct || 0}%</strong> (${p.today_sessions_count || 0} sessions today).` : ''}
+    </div>
+  </body>
+  </html>`;
+
+  const w = window.open('', '_blank', 'width=960,height=800');
+  if (!w) {
+    showToast('Please allow pop-ups to print or export the Executive Brief.', 'warning');
+    return;
+  }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+}
+
 
 if (typeof window !== 'undefined') {
   window.generateDocketPrintableHTML = generateDocketPrintableHTML;
   window.printLeaveDocketDirect = printLeaveDocketDirect;
+  window.exportChairmanExecutiveBrief = exportChairmanExecutiveBrief;
   window.loadSanctionedLeavesArchivePage = loadSanctionedLeavesArchivePage;
   window.loadExecutiveAuditLogsPage = loadExecutiveAuditLogsPage;
   window.loadDailyActiveFacultyLeaves = loadDailyActiveFacultyLeaves;

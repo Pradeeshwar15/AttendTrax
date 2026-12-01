@@ -3,6 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <script>
+    (function() {
+      if (!localStorage.getItem('at_token') || !localStorage.getItem('at_role')) {
+        document.documentElement.style.visibility = 'hidden';
+        window.location.replace('index.html');
+      }
+    })();
+  </script>
   <title>AttendTrax – My Attendance</title>
   <meta name="description" content="Student attendance portal – view your attendance summary and subject-wise breakdown." />
   <link rel="stylesheet" href="style.css" />
@@ -814,6 +825,7 @@
 <script src="api.js"></script>
 <script>
 if (!requireAuth('STUDENT')) { /* redirected */ }
+initAuthLifecycleGuard('STUDENT');
 
 document.getElementById('sidebar-name').textContent = getName() || '—';
 document.getElementById('topbar-date').textContent   = todayDisplay();
@@ -883,8 +895,7 @@ const closeLogout = () => {
 document.getElementById('logout-btn')?.addEventListener('click', openLogout);
 document.getElementById('logout-cancel')?.addEventListener('click', closeLogout);
 document.getElementById('logout-confirm')?.addEventListener('click', () => {
-  clearAuth();
-  window.location.href = 'index.html';
+  performLogout('index.html');
 });
 logoutModal?.addEventListener('click', (e) => {
   if (e.target === logoutModal) closeLogout();

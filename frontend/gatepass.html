@@ -3,6 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <script>
+    (function() {
+      if (!localStorage.getItem('at_token') || !localStorage.getItem('at_role')) {
+        document.documentElement.style.visibility = 'hidden';
+        window.location.replace('index.html');
+      }
+    })();
+  </script>
   <title>AttendTrax – Hostel Outpass &amp; Main Gate Terminal</title>
   <meta name="description" content="Hostel Warden Outpass Approvals and Main Gate Security Terminal for AttendTrax." />
   <link rel="stylesheet" href="style.css" />
@@ -269,11 +280,10 @@
 <script src="api.js"></script>
 <script>
 // Check authentication
+if (!requireAuth('ADMIN')) { /* redirected */ }
+initAuthLifecycleGuard('ADMIN');
 const token = getToken();
 const role = (getRole() || '').toUpperCase();
-if (!token) {
-  window.location.href = 'index.html';
-}
 
 document.getElementById('logged-user-name').textContent = getName() || 'Staff Officer';
 document.getElementById('user-role-label').textContent = `Role: ${role} · Institutional Gatepass System`;
@@ -427,8 +437,7 @@ document.getElementById('refresh-warden-queue-btn')?.addEventListener('click', l
 
 // Sign out
 document.getElementById('logout-btn')?.addEventListener('click', () => {
-  clearAuth();
-  window.location.href = 'index.html';
+  performLogout('index.html');
 });
 
 // Auto-select tab based on role

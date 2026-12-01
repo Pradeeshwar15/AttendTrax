@@ -3,6 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <script>
+    (function() {
+      if (!localStorage.getItem('at_token') || !localStorage.getItem('at_role')) {
+        document.documentElement.style.visibility = 'hidden';
+        window.location.replace('index.html');
+      }
+    })();
+  </script>
   <title>AttendTrax – Faculty Dashboard</title>
   <meta name="description" content="Faculty attendance marking dashboard for AttendTrax." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -899,6 +910,7 @@ window.openFacultyLeaveDocket = async function(leaveId) {
 };
 // ── Auth ───────────────────────────────────────────────────────────────────
 if (!requireAuth('FACULTY')) { /* redirected */ }
+initAuthLifecycleGuard('FACULTY');
 
 // ── Init ───────────────────────────────────────────────────────────────────
 const name = getName() || '';
@@ -974,8 +986,7 @@ const closeLogout = () => {
 document.getElementById('logout-btn').addEventListener('click', openLogout);
 document.getElementById('logout-cancel').addEventListener('click', closeLogout);
 document.getElementById('logout-confirm').addEventListener('click', () => {
-  clearAuth();
-  window.location.href = 'index.html';
+  performLogout('index.html');
 });
 logoutModal.addEventListener('click', (e) => {
   if (e.target === logoutModal) closeLogout();

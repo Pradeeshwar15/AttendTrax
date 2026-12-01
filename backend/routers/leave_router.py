@@ -482,7 +482,7 @@ async def principal_review_faculty_leave(
 @router.get("/faculty/{leave_id}/sanction-docket")
 async def get_faculty_leave_sanction_docket(
     leave_id: int,
-    current_user: dict = Depends(require_role("FACULTY", "CLASS_INCHARGE", "DEPT_ADMIN", "SUPER_ADMIN")),
+    current_user: dict = Depends(require_role("FACULTY", "CLASS_INCHARGE", "DEPT_ADMIN", "SUPER_ADMIN", "CHAIRMAN", "CEO")),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -1179,7 +1179,7 @@ async def verify_gate_outpass(
 @router.get("/notifications/my")
 @router.get("/notifications/unread")
 async def get_my_notifications(
-    current_user: dict = Depends(require_role("FACULTY", "CLASS_INCHARGE", "DEPT_ADMIN", "SUPER_ADMIN", "ADMIN")),
+    current_user: dict = Depends(require_role("FACULTY", "CLASS_INCHARGE", "DEPT_ADMIN", "SUPER_ADMIN", "ADMIN", "CHAIRMAN", "CEO")),
     db: AsyncSession = Depends(get_db),
 ):
     """Retrieve in-app notifications and approval messages for logged-in user."""
@@ -1209,7 +1209,7 @@ async def get_my_notifications(
 @router.post("/notifications/{notif_id}/read")
 async def mark_notification_read(
     notif_id: int,
-    current_user: dict = Depends(require_role("FACULTY", "CLASS_INCHARGE", "DEPT_ADMIN", "SUPER_ADMIN", "ADMIN")),
+    current_user: dict = Depends(require_role("FACULTY", "CLASS_INCHARGE", "DEPT_ADMIN", "SUPER_ADMIN", "ADMIN", "CHAIRMAN", "CEO")),
     db: AsyncSession = Depends(get_db),
 ):
     """Mark a single notification as read."""
@@ -1225,7 +1225,7 @@ async def mark_notification_read(
 
 @router.post("/notifications/read-all")
 async def mark_all_notifications_read(
-    current_user: dict = Depends(require_role("FACULTY", "CLASS_INCHARGE", "DEPT_ADMIN", "SUPER_ADMIN", "ADMIN")),
+    current_user: dict = Depends(require_role("FACULTY", "CLASS_INCHARGE", "DEPT_ADMIN", "SUPER_ADMIN", "ADMIN", "CHAIRMAN", "CEO")),
     db: AsyncSession = Depends(get_db),
 ):
     """Mark all notifications as read for current user."""

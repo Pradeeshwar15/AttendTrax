@@ -1916,6 +1916,19 @@ tbody td {
   .stat-grid {
     grid-template-columns: repeat(2, 1fr);
   }
+
+  .grid-cols-2,
+  .grid-cols-3,
+  .exec-main-split,
+  .exec-consoles-split,
+  .exec-board-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .exec-main-split > .card,
+  .grid-cols-3 > .card[style*="span 2"] {
+    grid-column: span 1 !important;
+  }
 }
 
 @media (max-width: 640px) {
@@ -1949,6 +1962,109 @@ tbody td {
     padding: 0.85rem 1rem;
     flex-wrap: wrap;
     gap: 0.5rem;
+  }
+
+  .exec-banner {
+    padding: 1.1rem 1rem;
+    gap: 0.9rem;
+    border-radius: var(--radius-md);
+  }
+
+  .exec-emblem {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+  }
+
+  .exec-title {
+    font-size: 1.1rem;
+  }
+
+  .exec-sub {
+    font-size: 0.75rem;
+    gap: 0.35rem;
+  }
+
+  .exec-banner-actions {
+    width: 100%;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem !important;
+  }
+
+  .exec-banner-filter {
+    grid-column: 1 / -1;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .exec-banner-filter select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .exec-banner-actions .btn {
+    width: 100%;
+    min-height: 40px;
+    font-size: 0.76rem;
+    padding: 0.45rem 0.55rem;
+  }
+
+  .exec-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+
+  .exec-kpi-card {
+    padding: 0.9rem 0.85rem;
+  }
+
+  .exec-kpi-value {
+    font-size: 1.4rem;
+  }
+
+  .exec-toolbar-wrap {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 0.45rem !important;
+  }
+
+  .exec-toolbar-wrap .form-control {
+    flex: 1 1 120px;
+    width: auto !important;
+    min-width: 0;
+  }
+
+  #notif-dropdown {
+    width: min(330px, calc(100vw - 1.5rem)) !important;
+    right: -0.5rem !important;
+  }
+
+  #leave-docket-modal .modal-box {
+    width: 97vw !important;
+    padding: 0.85rem !important;
+  }
+
+  #leave-docket-modal .docket-sheet {
+    padding: 1rem 0.75rem !important;
+    font-size: 0.82rem !important;
+    overflow-x: auto;
+  }
+
+  .table-wrapper {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .exec-board-mini-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .exec-kpi-grid,
+  .exec-banner-actions {
+    grid-template-columns: 1fr;
   }
 
   /* Mobile table → card-stack conversion */
@@ -2427,6 +2543,46 @@ tbody td {
 
 .skeleton-row td {
   padding: 0.85rem 1rem !important;
+}
+
+/* ── Board (Chairman & CEO) Executive Insights Cards ─────────────────────── */
+.exec-board-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  margin-bottom: 1.5rem;
+}
+
+.exec-board-grid.hidden {
+  display: none !important;
+}
+
+.exec-board-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.exec-board-stat {
+  background: var(--gray-50);
+  border: 1px solid var(--gray-200);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem 0.85rem;
+}
+
+.exec-board-stat-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--gray-500);
+  margin-bottom: 0.25rem;
+}
+
+.exec-board-stat-val {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--gray-900);
 }
 
 
