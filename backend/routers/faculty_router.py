@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Union
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import select, and_, or_, func, case, text
+from sqlalchemy import select, and_, or_, func, case, text, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
@@ -17,6 +17,7 @@ from models import (
     User, Department, PlacementAttendance,
     PLACEMENT_SLOTS, PLACEMENT_SLOT_KEYS, PLACEMENT_SLOT_ALIASES,
 )
+from services.sql_analytics import format_ist_timestamp, parse_date_str
 
 ALL_HOURS = ["DAY", "PERIOD_1", "PERIOD_2", "PERIOD_3", "PERIOD_4", "PERIOD_5", "PERIOD_6", "PERIOD_7", "PERIOD_8"]
 HOUR_LABELS = {
@@ -573,3 +574,259 @@ async def get_class_report(
     except Exception as exc:
         print(f"[Faculty Router Notice] SQL report error: {exc}")
     return []
+
+
+async def _resolve_faculty_uid(db: AsyncSession, current_user: dict) -> Optional[int]:
+    raw_uid = current_user.get("user_id") or current_user.get("UserID")
+    if raw_uid is not None and str(raw_uid).isdigit():
+        return int(raw_uid)
+    uname = str(current_user.get("sub") or current_user.get("Username") or "").strip()
+    if uname:
+        return (await db.execute(select(User.id).where(func.lower(User.username) == uname.lower()))).scalar_one_or_none()
+    return None
+
+
+@router.get("/attendance/submitted")
+async def list_faculty_submitted_attendance(
+    target_date: Optional[str] = None,
+    current_user: dict = _faculty_dep,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Strictly read-only list of attendance sessions submitted by the logged-in faculty.
+    Supports both Academic and Placement sessions. Modification remains restricted to HOD/Admin.
+    """
+    fac_uid = await _resolve_faculty_uid(db, current_user)
+    if not fac_uid:
+        return []
+
+    parsed_date = parse_date_str(target_date) if target_date else None
+
+    if is_placement_user(current_user):
+        stmt = (
+            select(
+                PlacementAttendance.attendance_date,
+                PlacementAttendance.class_id,
+                ClassRoom.class_code,
+                ClassRoom.class_name,
+                Department.code.label("dept_code"),
+                PlacementAttendance.slot_type,
+                PlacementAttendance.training_topic,
+                func.count(PlacementAttendance.id).label("total"),
+                func.sum(case((PlacementAttendance.status == "P", 1), else_=0)).label("present"),
+                func.sum(case((PlacementAttendance.status == "A", 1), else_=0)).label("absent"),
+                func.sum(case((PlacementAttendance.status == "OD", 1), else_=0)).label("od"),
+                func.max(PlacementAttendance.created_at).label("submitted_at"),
+            )
+            .join(ClassRoom, PlacementAttendance.class_id == ClassRoom.id)
+            .join(Department, ClassRoom.department_id == Department.id)
+            .where(PlacementAttendance.faculty_id == fac_uid)
+        )
+        if parsed_date:
+            stmt = stmt.where(PlacementAttendance.attendance_date == parsed_date)
+        stmt = (
+            stmt.group_by(
+                PlacementAttendance.attendance_date,
+                PlacementAttendance.class_id,
+                ClassRoom.class_code,
+                ClassRoom.class_name,
+                Department.code,
+                PlacementAttendance.slot_type,
+                PlacementAttendance.training_topic,
+            )
+            .order_by(desc(PlacementAttendance.attendance_date), desc(func.max(PlacementAttendance.created_at)))
+            .limit(60)
+        )
+        rows = (await db.execute(stmt)).all()
+        results = []
+        for r in rows:
+            tot = int(r.total or 0)
+            p_cnt = int(r.present or 0)
+            a_cnt = int(r.absent or 0)
+            od_cnt = int(r.od or 0)
+            pct = round(((p_cnt + od_cnt) / tot * 100), 1) if tot > 0 else 0.0
+            results.append({
+                "type": "PLACEMENT",
+                "session_id": None,
+                "class_id": r.class_code,
+                "class_name": r.class_name,
+                "department": r.dept_code,
+                "date": r.attendance_date.strftime("%d-%m-%Y"),
+                "iso_date": r.attendance_date.isoformat(),
+                "hour": r.slot_type,
+                "subject_id": r.slot_type,
+                "subject_name": r.training_topic or PLACEMENT_SLOT_KEYS.get(r.slot_type, r.slot_type),
+                "present": p_cnt,
+                "absent": a_cnt,
+                "on_duty": od_cnt,
+                "total": tot,
+                "percentage": pct,
+                "submitted_at": format_ist_timestamp(r.submitted_at),
+                "lock_status": "LOCKED",
+            })
+        return results
+
+    stmt = (
+        select(
+            AttendanceSession,
+            ClassRoom.class_code,
+            ClassRoom.class_name,
+            Department.code.label("dept_code"),
+            Subject.subject_code,
+            Subject.subject_name,
+        )
+        .join(ClassRoom, AttendanceSession.class_id == ClassRoom.id)
+        .join(Department, ClassRoom.department_id == Department.id)
+        .outerjoin(Subject, AttendanceSession.subject_id == Subject.id)
+        .where(AttendanceSession.faculty_id == fac_uid)
+    )
+    if parsed_date:
+        stmt = stmt.where(AttendanceSession.session_date == parsed_date)
+    stmt = stmt.order_by(desc(AttendanceSession.session_date), desc(AttendanceSession.submitted_at)).limit(60)
+
+    sess_rows = (await db.execute(stmt)).all()
+    sess_ids = [s.id for s, *_ in sess_rows]
+
+    agg_map = {}
+    if sess_ids:
+        agg_stmt = (
+            select(
+                AttendanceRecord.session_id,
+                func.count(AttendanceRecord.id).label("total"),
+                func.sum(case((AttendanceRecord.status == "P", 1), else_=0)).label("present"),
+                func.sum(case((AttendanceRecord.status == "A", 1), else_=0)).label("absent"),
+                func.sum(case((AttendanceRecord.status == "OD", 1), else_=0)).label("od"),
+            )
+            .where(AttendanceRecord.session_id.in_(sess_ids))
+            .group_by(AttendanceRecord.session_id)
+        )
+        agg_map = {r.session_id: r for r in (await db.execute(agg_stmt)).all()}
+
+    results = []
+    for s, c_code, c_name, d_code, sub_code, sub_name in sess_rows:
+        agg = agg_map.get(s.id)
+        tot = int(agg.total or 0) if agg else 0
+        p_cnt = int(agg.present or 0) if agg else 0
+        a_cnt = int(agg.absent or 0) if agg else 0
+        od_cnt = int(agg.od or 0) if agg else 0
+        pct = round(((p_cnt + od_cnt) / tot * 100), 1) if tot > 0 else 0.0
+        results.append({
+            "type": "ACADEMIC",
+            "session_id": s.id,
+            "class_id": c_code,
+            "class_name": c_name,
+            "department": d_code,
+            "date": s.session_date.strftime("%d-%m-%Y"),
+            "iso_date": s.session_date.isoformat(),
+            "hour": s.slot_hour or "DAY",
+            "subject_id": sub_code or "",
+            "subject_name": sub_name or "Daily Register",
+            "present": p_cnt,
+            "absent": a_cnt,
+            "on_duty": od_cnt,
+            "total": tot,
+            "percentage": pct,
+            "submitted_at": format_ist_timestamp(s.submitted_at),
+            "lock_status": s.lock_status or "LOCKED",
+        })
+    return results
+
+
+@router.get("/attendance/submitted/detail")
+async def get_faculty_submitted_attendance_detail(
+    session_id: Optional[int] = None,
+    class_id: Optional[str] = None,
+    attendance_date: Optional[str] = None,
+    slot_type: Optional[str] = None,
+    current_user: dict = _faculty_dep,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Strictly read-only student-by-student breakdown for an attendance session submitted by this faculty.
+    """
+    fac_uid = await _resolve_faculty_uid(db, current_user)
+    user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    is_restricted_fac = user_role in ("FACULTY", "CLASS_INCHARGE")
+
+    if session_id is not None:
+        s_row = (
+            await db.execute(
+                select(AttendanceSession, ClassRoom.class_code, ClassRoom.class_name, Subject.subject_code, Subject.subject_name)
+                .join(ClassRoom, AttendanceSession.class_id == ClassRoom.id)
+                .outerjoin(Subject, AttendanceSession.subject_id == Subject.id)
+                .where(AttendanceSession.id == session_id)
+            )
+        ).first()
+        if not s_row:
+            raise HTTPException(status_code=404, detail="Submitted attendance session not found.")
+        sess, c_code, c_name, sub_code, sub_name = s_row
+        if is_restricted_fac and fac_uid and sess.faculty_id != fac_uid:
+            raise HTTPException(status_code=403, detail="You can only view attendance sessions that you submitted.")
+
+        rec_rows = (
+            await db.execute(
+                select(Student.reg_no, Student.name, AttendanceRecord.status)
+                .join(Student, AttendanceRecord.student_id == Student.id)
+                .where(AttendanceRecord.session_id == sess.id)
+                .order_by(Student.reg_no)
+            )
+        ).all()
+        return {
+            "read_only": True,
+            "session_id": sess.id,
+            "class_id": c_code,
+            "class_name": c_name,
+            "date": sess.session_date.strftime("%d-%m-%Y"),
+            "hour": sess.slot_hour or "DAY",
+            "subject_id": sub_code or "",
+            "subject_name": sub_name or "Daily Register",
+            "submitted_at": format_ist_timestamp(sess.submitted_at),
+            "lock_status": sess.lock_status or "LOCKED",
+            "students": [{"reg_no": rn, "name": nm, "status": st} for rn, nm, st in rec_rows],
+        }
+
+    # Placement read-only detail lookup
+    if not class_id or not attendance_date or not slot_type:
+        raise HTTPException(status_code=400, detail="session_id or (class_id, attendance_date, slot_type) required.")
+
+    cls_obj = (await db.execute(select(ClassRoom).where(ClassRoom.class_code == class_id.strip().upper()))).scalar_one_or_none()
+    if not cls_obj:
+        raise HTTPException(status_code=404, detail=f"Class '{class_id}' not found.")
+
+    parsed_d = parse_date_str(attendance_date)
+    if not parsed_d:
+        raise HTTPException(status_code=400, detail="Invalid attendance_date.")
+
+    pl_stmt = (
+        select(PlacementAttendance, Student.reg_no, Student.name)
+        .join(Student, PlacementAttendance.student_id == Student.id)
+        .where(
+            and_(
+                PlacementAttendance.class_id == cls_obj.id,
+                PlacementAttendance.attendance_date == parsed_d,
+                PlacementAttendance.slot_type == slot_type.strip(),
+            )
+        )
+        .order_by(Student.reg_no)
+    )
+    if is_restricted_fac and fac_uid:
+        pl_stmt = pl_stmt.where(PlacementAttendance.faculty_id == fac_uid)
+
+    rows = (await db.execute(pl_stmt)).all()
+    if not rows:
+        raise HTTPException(status_code=404, detail="Submitted placement attendance record not found.")
+
+    first_pl = rows[0][0]
+    return {
+        "read_only": True,
+        "session_id": None,
+        "class_id": cls_obj.class_code,
+        "class_name": cls_obj.class_name,
+        "date": parsed_d.strftime("%d-%m-%Y"),
+        "hour": first_pl.slot_type,
+        "subject_id": first_pl.slot_type,
+        "subject_name": first_pl.training_topic or PLACEMENT_SLOT_KEYS.get(first_pl.slot_type, first_pl.slot_type),
+        "submitted_at": format_ist_timestamp(first_pl.created_at),
+        "lock_status": "LOCKED",
+        "students": [{"reg_no": rn, "name": nm, "status": pl.status} for pl, rn, nm in rows],
+    }

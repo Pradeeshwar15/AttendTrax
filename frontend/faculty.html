@@ -140,6 +140,12 @@
         </span>
         Attendance Reports
       </div>
+      <div class="nav-item" data-section="submitted" id="nav-submitted">
+        <span class="nav-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+        </span>
+        Submitted Attendance
+      </div>
 
       <div class="nav-group-label">Services & Account</div>
       <div class="nav-item" data-section="leave" id="nav-leave">
@@ -242,8 +248,11 @@
         </div>
 
         <!-- Already submitted notice -->
-        <div id="already-submitted-alert" class="submitted-notice hidden">
-          Daily attendance for this Class has already been submitted today and cannot be modified.
+        <div id="already-submitted-alert" class="submitted-notice hidden" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;">
+          <span id="already-submitted-msg">Daily attendance for this Class has already been submitted today and cannot be modified.</span>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="openMySubmittedSection(true)" style="font-weight:700;flex-shrink:0;">
+            View Submitted Attendance (Read-Only)
+          </button>
         </div>
 
         <!-- Student marking table -->
@@ -387,6 +396,59 @@
                   <tbody id="records-tbody"></tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SUBMITTED ATTENDANCE (READ-ONLY) -->
+      <section class="section" id="section-submitted">
+        <div class="card" style="margin-bottom:1.25rem;">
+          <div class="card-header" style="flex-wrap:wrap;gap:0.75rem;">
+            <div>
+              <h3 style="display:flex;align-items:center;gap:0.5rem;">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+                My Submitted Attendance Records
+              </h3>
+              <p class="text-xs text-muted" style="margin-top:0.2rem;">
+                Read-only log of attendance sessions you submitted. Contact your Department HOD if any correction is required.
+              </p>
+            </div>
+            <span class="badge badge-info" id="submitted-count-badge" style="font-weight:700;">— Sessions</span>
+          </div>
+          <div class="card-body">
+            <div class="flex items-center gap-3" style="flex-wrap:wrap;">
+              <div class="form-group" style="margin-bottom:0;min-width:170px;">
+                <label class="form-label" for="sub-date-filter" style="font-size:0.75rem;">Filter by Date (Optional)</label>
+                <input type="date" id="sub-date-filter" class="form-control" style="font-size:0.85rem;padding:0.4rem 0.65rem;" />
+              </div>
+              <div style="display:flex;align-items:flex-end;gap:0.5rem;flex-wrap:wrap;padding-top:1.1rem;">
+                <button type="button" class="btn btn-primary btn-sm" id="sub-filter-btn">Filter Date</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="sub-show-all-btn">Show All Recent</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-body" style="padding:0;">
+            <div class="table-wrapper">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date &amp; Time</th>
+                    <th>Class</th>
+                    <th>Period / Slot</th>
+                    <th>Subject / Topic</th>
+                    <th>Attendance Breakdown</th>
+                    <th>Status</th>
+                    <th style="text-align:center;">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="submitted-sessions-tbody">
+                  <tr><td colspan="7" class="text-center text-muted" style="padding:2rem;">Loading submitted attendance records...</td></tr>
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -944,6 +1006,7 @@ function toggleSidebar(open) {
 const sectionTitles = { 
   mark: 'Mark Daily Attendance', 
   records: 'Attendance Reports', 
+  submitted: 'Submitted Attendance (Read-Only)',
   leave: 'Leave & Permissions Portal', 
   password: 'Change Password', 
   about: 'About Developers & AttendTrax' 
@@ -957,6 +1020,7 @@ document.querySelectorAll('.nav-item').forEach(item => {
     document.getElementById(`section-${sec}`).classList.add('active');
     document.getElementById('section-title').textContent = sectionTitles[sec] || sec;
     if (sec === 'records') populateRecordClassDropdown();
+    if (sec === 'submitted') loadSubmittedAttendances();
     if (sec === 'leave') {
       loadFacultyLeaves();
       loadInchargeLeavesQueue();
@@ -1143,11 +1207,14 @@ document.getElementById('selection-form').addEventListener('submit', async (e) =
     const checkSubj = isPlacementUser() ? (subjText || subjVal) : subjVal;
     const check = await api.get(`/faculty/attendance/check?class_id=${encodeURIComponent(classId)}&subject_id=${encodeURIComponent(checkSubj)}&hour=${encodeURIComponent(slotVal)}`);
     const alertEl = document.getElementById('already-submitted-alert');
+    const msgEl = document.getElementById('already-submitted-msg');
+    const submittedMsg = isPlacementUser()
+      ? `Placement Training attendance for ${subjText} has already been recorded for this class today (Read-Only).`
+      : 'Daily attendance for this Class has already been submitted today and cannot be modified.';
+    if (msgEl) msgEl.textContent = submittedMsg;
     if (alertEl) {
-      alertEl.textContent = isPlacementUser()
-        ? `Placement Training attendance for ${subjText} has already been recorded for this class today.`
-        : 'Daily attendance for this Class has already been submitted today and cannot be modified.';
       alertEl.classList.toggle('hidden', !check.already_submitted);
+      alertEl.style.display = check.already_submitted ? 'flex' : '';
     }
     document.getElementById('mark-section').classList.add('hidden');
     if (check.already_submitted) { showLoader(false); return; }
@@ -1601,7 +1668,203 @@ document.getElementById('refresh-incharge-leaves-btn')?.addEventListener('click'
 // Load leaves initially in background
 loadFacultyLeaves();
 loadInchargeLeavesQueue();
+
+// ── Read-Only Submitted Attendance Viewer ───────────────────────────────────
+let _submittedDetailStudents = [];
+
+function openMySubmittedSection(filterToday = false) {
+  const dateInp = document.getElementById('sub-date-filter');
+  if (dateInp) {
+    if (filterToday) {
+      const d = new Date();
+      dateInp.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    } else {
+      dateInp.value = '';
+    }
+  }
+  document.getElementById('nav-submitted')?.click();
+}
+window.openMySubmittedSection = openMySubmittedSection;
+
+async function loadSubmittedAttendances() {
+  const tbody = document.getElementById('submitted-sessions-tbody');
+  const badge = document.getElementById('submitted-count-badge');
+  const dateVal = document.getElementById('sub-date-filter')?.value || '';
+  if (!tbody) return;
+
+  tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted" style="padding:2rem;">Loading submitted attendance records...</td></tr>';
+  try {
+    const query = dateVal ? `?target_date=${encodeURIComponent(dateVal)}` : '';
+    const rows = await api.get(`/faculty/attendance/submitted${query}`, { bypassCache: true });
+    if (badge) badge.textContent = `${Array.isArray(rows) ? rows.length : 0} Session(s)`;
+
+    if (!Array.isArray(rows) || !rows.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted" style="padding:2rem;">No submitted attendance records found for this filter.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = rows.map(r => {
+      const pct = r.percentage !== undefined ? r.percentage : 0;
+      const pctCls = pct < 75 ? 'badge-absent' : pct < 85 ? 'badge-warning' : 'badge-present';
+      const detailCall = r.session_id
+        ? `openSubmittedDetailModal(${Number(r.session_id)}, null, null, null)`
+        : `openSubmittedDetailModal(null, '${escapeHtml(r.class_id)}', '${escapeHtml(r.iso_date)}', '${escapeHtml(r.hour)}')`;
+      return `
+        <tr>
+          <td>
+            <div class="font-semibold" style="color:var(--gray-900);">${escapeHtml(r.date)}</div>
+            <div class="text-xs text-muted font-mono">${escapeHtml(r.submitted_at || 'Recorded')}</div>
+          </td>
+          <td>
+            <div class="font-semibold" style="color:var(--gray-900);">${escapeHtml(r.class_name || r.class_id)}</div>
+            <span class="tag" style="font-size:0.74rem;font-family:monospace;">${escapeHtml(r.class_id)}</span>
+          </td>
+          <td><span class="badge badge-info" style="font-weight:700;">${escapeHtml(r.hour || 'DAY')}</span></td>
+          <td>
+            <div class="font-medium" style="color:var(--gray-800);">${escapeHtml(r.subject_name || 'Daily Register')}</div>
+            ${r.subject_id ? `<span class="text-xs text-muted font-mono">${escapeHtml(r.subject_id)}</span>` : ''}
+          </td>
+          <td>
+            <div style="font-size:0.82rem;margin-bottom:0.2rem;">
+              <span style="color:var(--success);font-weight:700;">${r.present} P</span> &middot;
+              <span style="color:var(--danger);font-weight:700;">${r.absent} A</span>
+              ${r.on_duty > 0 ? `&middot; <span style="color:var(--warning);font-weight:700;">${r.on_duty} OD</span>` : ''}
+            </div>
+            <span class="badge ${pctCls}" style="font-size:0.74rem;">${pct}% (${r.total} students)</span>
+          </td>
+          <td><span class="badge" style="background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;font-size:0.74rem;">Locked · Read-Only</span></td>
+          <td style="text-align:center;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="${detailCall}" style="font-weight:600;">
+              View Details
+            </button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger" style="padding:2rem;">Failed to load records: ${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+async function openSubmittedDetailModal(sessionId, classId, attDate, slotType) {
+  showLoader(true);
+  try {
+    let url = '/faculty/attendance/submitted/detail';
+    if (sessionId !== null && sessionId !== undefined) {
+      url += `?session_id=${encodeURIComponent(sessionId)}`;
+    } else {
+      url += `?class_id=${encodeURIComponent(classId)}&attendance_date=${encodeURIComponent(attDate)}&slot_type=${encodeURIComponent(slotType)}`;
+    }
+    const data = await api.get(url, { bypassCache: true });
+    _submittedDetailStudents = data.students || [];
+
+    const titleEl = document.getElementById('sub-detail-title');
+    const metaEl = document.getElementById('sub-detail-meta');
+    const searchEl = document.getElementById('sub-detail-search');
+    if (searchEl) searchEl.value = '';
+    if (titleEl) titleEl.textContent = `${data.class_name || data.class_id} (${data.date} · ${data.hour || 'DAY'})`;
+    if (metaEl) metaEl.textContent = `${data.subject_name || 'Daily Register'} · Submitted ${data.submitted_at || ''} · Read-Only`;
+
+    renderSubmittedDetailRows(_submittedDetailStudents);
+    document.getElementById('submitted-detail-modal')?.classList.remove('hidden');
+  } catch (err) {
+    showToast(err.message || 'Unable to load submitted session details.', 'error');
+  } finally {
+    showLoader(false);
+  }
+}
+window.openSubmittedDetailModal = openSubmittedDetailModal;
+
+function renderSubmittedDetailRows(students) {
+  const tbody = document.getElementById('sub-detail-tbody');
+  const countsEl = document.getElementById('sub-detail-counts');
+  if (!tbody) return;
+
+  const q = (document.getElementById('sub-detail-search')?.value || '').trim().toLowerCase();
+  let p = 0, a = 0, od = 0;
+  students.forEach(s => {
+    const st = (s.status || 'P').toUpperCase();
+    if (st === 'P') p++; else if (st === 'A') a++; else if (st === 'OD') od++;
+  });
+  if (countsEl) {
+    countsEl.innerHTML = `<span style="color:var(--success);font-weight:700;">Present: ${p}</span> &middot; <span style="color:var(--danger);font-weight:700;">Absent: ${a}</span> &middot; <span style="color:var(--warning);font-weight:700;">On-Duty: ${od}</span> (Total: ${students.length})`;
+  }
+
+  const filtered = students.filter(s =>
+    !q || String(s.reg_no || '').toLowerCase().includes(q) || String(s.name || '').toLowerCase().includes(q)
+  );
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted" style="padding:1.5rem;">No matching students.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = filtered.map((s, idx) => {
+    const st = (s.status || 'P').toUpperCase();
+    const badgeCls = st === 'P' ? 'badge-present' : st === 'A' ? 'badge-absent' : 'badge-warning';
+    const label = st === 'P' ? 'Present (P)' : st === 'A' ? 'Absent (A)' : 'On-Duty (OD)';
+    return `
+      <tr>
+        <td style="color:var(--gray-400);font-size:0.82rem;">#${idx + 1}</td>
+        <td><span class="tag font-mono font-bold">${escapeHtml(s.reg_no)}</span></td>
+        <td class="font-semibold">${escapeHtml(s.name)}</td>
+        <td style="text-align:center;"><span class="badge ${badgeCls}">${label}</span></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function closeSubmittedDetailModal() {
+  document.getElementById('submitted-detail-modal')?.classList.add('hidden');
+}
+window.closeSubmittedDetailModal = closeSubmittedDetailModal;
+
+document.getElementById('submitted-detail-modal')?.addEventListener('click', (e) => {
+  if (e.target.id === 'submitted-detail-modal') closeSubmittedDetailModal();
+});
+
+document.getElementById('sub-filter-btn')?.addEventListener('click', loadSubmittedAttendances);
+document.getElementById('sub-show-all-btn')?.addEventListener('click', () => {
+  const inp = document.getElementById('sub-date-filter');
+  if (inp) inp.value = '';
+  loadSubmittedAttendances();
+});
+document.getElementById('sub-detail-search')?.addEventListener('input', () => renderSubmittedDetailRows(_submittedDetailStudents));
 </script>
+<!-- Read-Only Submitted Attendance Detail Modal -->
+<div id="submitted-detail-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">
+  <div class="modal-box" style="max-width:780px;width:95%;padding:1.5rem;">
+    <div class="flex items-center justify-between" style="margin-bottom:0.85rem;padding-bottom:0.75rem;border-bottom:1px solid var(--gray-200);gap:0.75rem;">
+      <div>
+        <h3 id="sub-detail-title" style="margin:0;color:var(--gray-900);">Submitted Attendance Details</h3>
+        <p id="sub-detail-meta" class="text-xs text-muted" style="margin-top:0.25rem;">Read-only view</p>
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="closeSubmittedDetailModal()" aria-label="Close" style="padding:0.35rem 0.55rem;">Close</button>
+    </div>
+
+    <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:0.65rem 0.9rem;margin-bottom:0.85rem;font-size:0.8rem;color:#334155;">
+      <strong>Read-Only Record:</strong> Modification is locked after submission. Contact your Department HOD if any update is required.
+    </div>
+
+    <div class="flex items-center justify-between" style="flex-wrap:wrap;gap:0.65rem;margin-bottom:0.85rem;">
+      <div id="sub-detail-counts" class="text-xs text-muted">Present: 0 · Absent: 0 · On-Duty: 0</div>
+      <input type="text" id="sub-detail-search" class="form-control" placeholder="Search reg no or name..." style="max-width:220px;font-size:0.82rem;padding:0.35rem 0.65rem;" />
+    </div>
+
+    <div class="table-wrapper" style="max-height:380px;overflow-y:auto;border:1px solid var(--gray-200);border-radius:var(--radius-md);">
+      <table>
+        <thead style="position:sticky;top:0;background:#fff;z-index:2;">
+          <tr>
+            <th style="width:55px;">#</th>
+            <th style="width:140px;">Register No</th>
+            <th>Student Name</th>
+            <th style="width:140px;text-align:center;">Recorded Status</th>
+          </tr>
+        </thead>
+        <tbody id="sub-detail-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
 <!-- Official Printable Leave Sanction Order / Hard Copy Docket Modal -->
 <div id="leave-docket-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="docket-heading">
   <div class="modal-box" style="max-width:850px;width:96%;max-height:92vh;overflow-y:auto;padding:1.5rem;background:#ffffff;border-radius:var(--radius-lg);box-shadow:0 25px 50px -12px rgba(0,0,0,0.25);">
