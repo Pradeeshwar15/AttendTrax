@@ -5,10 +5,13 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 import calendar
 
-from sqlalchemy import select, and_, or_, func, case
+from sqlalchemy import select, and_, or_, func, case, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models import ClassRoom, Student, Department, AttendanceSession, AttendanceRecord, Subject, User, PlacementAttendance
+from models import (
+    ClassRoom, Student, Department, AttendanceSession, AttendanceRecord,
+    Subject, User, PlacementAttendance, PLACEMENT_SLOT_KEYS, PLACEMENT_SLOT_ALIASES,
+)
 
 ALL_HOURS = ["DAY", "PERIOD_1", "PERIOD_2", "PERIOD_3", "PERIOD_4", "PERIOD_5", "PERIOD_6", "PERIOD_7", "PERIOD_8", "PLACEMENT"]
 
@@ -488,10 +491,11 @@ async def get_sql_daily_attendance_for_edit(
     st_stmt = select(Student).where(and_(Student.class_id == c_pk, Student.status == "ACTIVE")).order_by(Student.reg_no)
     students = (await db.execute(st_stmt)).scalars().all()
 
-    # Check existing session with faculty info
+    # Check existing session with faculty and subject info
     sess_stmt = (
-        select(AttendanceSession, User.full_name)
+        select(AttendanceSession, User.full_name, Subject.subject_code, Subject.subject_name)
         .outerjoin(User, AttendanceSession.faculty_id == User.id)
+        .outerjoin(Subject, AttendanceSession.subject_id == Subject.id)
         .where(
             and_(
                 AttendanceSession.class_id == c_pk,
@@ -503,6 +507,8 @@ async def get_sql_daily_attendance_for_edit(
     sess_row = (await db.execute(sess_stmt)).first()
     sess_obj = sess_row[0] if sess_row else None
     fac_name = sess_row[1] if sess_row else ""
+    sess_sub_code = sess_row[2] if sess_row else ""
+    sess_sub_name = sess_row[3] if sess_row else ""
 
     status_map = {}
     if sess_obj:
@@ -526,7 +532,8 @@ async def get_sql_daily_attendance_for_edit(
         "class_name": cls_obj.class_name,
         "date": date_str,
         "hour": hour_val,
-        "subject_id": subject_id,
+        "subject_id": subject_id or sess_sub_code or "",
+        "subject_name": sess_sub_name or "",
         "is_submitted": bool(sess_obj),
         "faculty_name": fac_name,
         "faculty_id": str(sess_obj.faculty_id) if sess_obj else "",
@@ -730,109 +737,117 @@ async def update_sql_daily_attendance(
     attendance_map: Dict[str, str]
 ) -> Dict[str, Any]:
     """
-    Admin modify & resubmit daily attendance in SQL via atomic batch execution.
-    Replaces slow row-by-row Python loops.
+    Admin/HOD modify & submit daily or past missed attendance using clean cross-dialect SQLAlchemy ORM.
     """
     clean_cid = str(class_id or "").strip().upper()
-    cls_stmt = select(ClassRoom.id).where(ClassRoom.class_code == clean_cid)
-    c_pk = (await db.execute(cls_stmt)).scalar_one_or_none()
-    if not c_pk:
+    if clean_cid.isdigit():
+        cls_stmt = select(ClassRoom).where(or_(ClassRoom.class_code == clean_cid, ClassRoom.id == int(clean_cid)))
+    else:
+        cls_stmt = select(ClassRoom).where(ClassRoom.class_code == clean_cid)
+    cls_obj = (await db.execute(cls_stmt)).scalar_one_or_none()
+    if not cls_obj:
         return {"status": "error", "message": f"Class '{clean_cid}' not found."}
 
+    c_pk = cls_obj.id
     target_date = parse_date_str(date_str) or date.today()
     hour_val = (hour or "DAY").strip().upper()
 
     if not attendance_map:
         return {"status": "error", "message": "Attendance map cannot be empty."}
 
-    # Build multi-row VALUES
-    vals_clauses = []
-    params = {
-        "class_id": c_pk,
-        "target_date": target_date,
-    }
-    for idx, (rn, st_val) in enumerate(attendance_map.items()):
-        r_k = f"r_{idx}"
-        s_k = f"s_{idx}"
-        vals_clauses.append(f"(:{r_k}, :{s_k})")
-        params[r_k] = str(rn).strip()
-        params[s_k] = str(st_val).strip().upper()
-
-    values_sql = ", ".join(vals_clauses)
-
-    from models import PLACEMENT_SLOT_KEYS, PLACEMENT_SLOT_ALIASES
-    is_placement = hour_val in PLACEMENT_SLOT_KEYS or hour_val.lower() in PLACEMENT_SLOT_ALIASES
-
+    is_placement = hour_val.lower() in PLACEMENT_SLOT_KEYS or hour_val.lower() in PLACEMENT_SLOT_ALIASES
     if is_placement:
-        slot_key = hour_val.lower()
-        topic = subject_id if (subject_id and subject_id != "PLC-TECH") else PLACEMENT_SLOT_KEYS.get(slot_key, "Training Classes")
-        params.update({
-            "slot_type": slot_key,
-            "topic": topic,
-        })
-        sql = f"""
-        DELETE FROM placement_attendance 
-        WHERE class_id = :class_id AND attendance_date = :target_date AND slot_type = :slot_type;
-
-        INSERT INTO placement_attendance (
-            student_id, class_id, faculty_id, attendance_date, slot_type, training_topic, status, created_at
+        return await update_sql_placement_daily_attendance(
+            db=db,
+            class_id=cls_obj.class_code,
+            date_str=date_str,
+            hour=hour_val,
+            admin_id=admin_id,
+            attendance_map=attendance_map,
         )
-        SELECT 
-            s.id,
-            :class_id,
-            NULL,
-            :target_date,
-            :slot_type,
-            :topic,
-            v.status,
-            NOW()
-        FROM (VALUES {values_sql}) AS v(reg_no, status)
-        JOIN students s ON s.reg_no = v.reg_no AND s.class_id = :class_id;
-        """
-        await db.execute(text(sql), params)
-        await db.commit()
+
+    adm_uid = int(admin_id) if str(admin_id or "").isdigit() else None
+
+    # Resolve optional subject_id (by code or pk within class department)
+    resolved_sub_pk = None
+    clean_sub = str(subject_id or "").strip()
+    if clean_sub:
+        if clean_sub.isdigit():
+            sub_stmt = select(Subject.id).where(
+                and_(
+                    Subject.department_id == cls_obj.department_id,
+                    or_(Subject.id == int(clean_sub), func.upper(Subject.subject_code) == clean_sub.upper())
+                )
+            )
+        else:
+            sub_stmt = select(Subject.id).where(
+                and_(
+                    Subject.department_id == cls_obj.department_id,
+                    func.upper(Subject.subject_code) == clean_sub.upper()
+                )
+            )
+        resolved_sub_pk = (await db.execute(sub_stmt)).scalar_one_or_none()
+
+    # Lookup or create attendance session
+    sess_stmt = select(AttendanceSession).where(
+        and_(
+            AttendanceSession.class_id == c_pk,
+            AttendanceSession.session_date == target_date,
+            AttendanceSession.slot_hour == hour_val
+        )
+    )
+    sess_obj = (await db.execute(sess_stmt)).scalar_one_or_none()
+    if not sess_obj:
+        sess_obj = AttendanceSession(
+            class_id=c_pk,
+            subject_id=resolved_sub_pk,
+            faculty_id=adm_uid,
+            session_date=target_date,
+            slot_hour=hour_val,
+            session_type="DAILY" if hour_val in ("DAILY", "DAY") else "HOURLY",
+            submitted_at=datetime.utcnow(),
+            lock_status="LOCKED",
+        )
+        db.add(sess_obj)
+        await db.flush()
     else:
-        # Lookup or create session
-        sess_stmt = select(AttendanceSession.id).where(
-            and_(
-                AttendanceSession.class_id == c_pk,
-                AttendanceSession.session_date == target_date,
-                AttendanceSession.slot_hour == hour_val
-            )
+        if adm_uid:
+            sess_obj.modified_by = adm_uid
+        sess_obj.modified_at = datetime.utcnow()
+        sess_obj.lock_status = "MODIFIED"
+        if resolved_sub_pk is not None:
+            sess_obj.subject_id = resolved_sub_pk
+
+    # Replace attendance records in separate statements (asyncpg-safe & SQLite-safe)
+    await db.execute(delete(AttendanceRecord).where(AttendanceRecord.session_id == sess_obj.id))
+
+    stu_rows = (
+        await db.execute(
+            select(Student.id, Student.reg_no)
+            .where(and_(Student.class_id == c_pk, Student.status == "ACTIVE"))
         )
-        sess_id = (await db.execute(sess_stmt)).scalar_one_or_none()
-        if not sess_id:
-            new_sess = AttendanceSession(
-                class_id=c_pk,
-                session_date=target_date,
-                slot_hour=hour_val,
-                session_type="DAILY" if hour_val in ("DAILY", "DAY") else "HOURLY",
-                faculty_id=None,
-                lock_status="LOCKED"
-            )
-            db.add(new_sess)
-            await db.flush()
-            sess_id = new_sess.id
+    ).all()
+    reg_to_id = {str(rn).strip().upper(): sid for sid, rn in stu_rows}
 
-        params["session_id"] = sess_id
-        sql = f"""
-        DELETE FROM attendance_records WHERE session_id = :session_id;
+    new_records = []
+    for rn, st_val in attendance_map.items():
+        sid = reg_to_id.get(str(rn).strip().upper())
+        if not sid:
+            continue
+        norm_st = str(st_val or "P").strip().upper()
+        if norm_st not in ("P", "A", "OD", "L"):
+            norm_st = "P"
+        new_records.append(AttendanceRecord(session_id=sess_obj.id, student_id=sid, status=norm_st))
 
-        INSERT INTO attendance_records (session_id, student_id, status)
-        SELECT 
-            :session_id,
-            s.id,
-            v.status
-        FROM (VALUES {values_sql}) AS v(reg_no, status)
-        JOIN students s ON s.reg_no = v.reg_no AND s.class_id = :class_id;
-        """
-        await db.execute(text(sql), params)
-        await db.commit()
+    if new_records:
+        db.add_all(new_records)
+
+    await db.commit()
 
     return {
         "status": "success",
-        "message": f"Updated attendance for {len(attendance_map)} student(s) on {date_str} ({hour_val}).",
-        "updated": len(attendance_map)
+        "message": f"Updated attendance for {len(new_records)} student(s) on {date_str} ({hour_val}).",
+        "updated": len(new_records)
     }
 
 

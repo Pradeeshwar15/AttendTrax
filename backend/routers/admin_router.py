@@ -1713,6 +1713,26 @@ async def export_daily_status_students_csv(
     )
 
 
+async def _hod_owns_class(db: AsyncSession, class_id: str, hod_dept: str) -> bool:
+    """Verify whether a class belongs to the HOD's department via relational lookup (with code fallback)."""
+    clean_cid = str(class_id or "").strip().upper()
+    norm_hod = _normalize_dept_code(hod_dept)
+    if not norm_hod or norm_hod == "PLACEMENT":
+        return True
+    cond = or_(ClassRoom.class_code == clean_cid, ClassRoom.id == int(clean_cid)) if clean_cid.isdigit() else (ClassRoom.class_code == clean_cid)
+    row = (
+        await db.execute(
+            select(Department.code)
+            .join(ClassRoom, ClassRoom.department_id == Department.id)
+            .where(cond)
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if row is not None:
+        return _normalize_dept_code(row) == norm_hod
+    return _matches_dept(clean_cid, norm_hod)
+
+
 @router.get("/attendance/daily")
 @router.get("/attendance/daily-edit")
 async def get_daily_attendance(
@@ -1741,7 +1761,7 @@ async def get_daily_attendance(
         return await get_sql_placement_daily_attendance_for_edit(db, class_id, date, hour, subject_id)
 
     if user_role == "DEPT_ADMIN":
-        if hod_dept and hod_dept != "PLACEMENT" and not _matches_dept(class_id, hod_dept):
+        if hod_dept and hod_dept != "PLACEMENT" and not await _hod_owns_class(db, class_id, hod_dept):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Access denied: HOD of {hod_dept} cannot view daily attendance for {class_id} (outside your department)."
@@ -1772,6 +1792,8 @@ async def modify_daily_attendance(
     admin_id = str(current_user.get("UserID", "admin"))
     att_map = {e.reg_no.strip(): e.status.upper() for e in body.attendance}
     _ADMIN_ANALYTICS_CACHE.clear()
+    _DEPT_ANALYTICS_CACHE.clear()
+    cache.clear()
 
     if is_placement:
         return await update_sql_placement_daily_attendance(
@@ -1784,7 +1806,7 @@ async def modify_daily_attendance(
         )
 
     if user_role == "DEPT_ADMIN":
-        if hod_dept and hod_dept != "PLACEMENT" and not _matches_dept(body.class_id, hod_dept):
+        if hod_dept and hod_dept != "PLACEMENT" and not await _hod_owns_class(db, body.class_id, hod_dept):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Access denied: HOD of {hod_dept} cannot modify attendance for {body.class_id} (outside your department)."

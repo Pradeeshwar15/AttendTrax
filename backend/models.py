@@ -361,3 +361,26 @@ class AuditLog(Base):
     old_values = Column(JSON, nullable=True)
     new_values = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+# Shared Multi-Slot Placement Constants (used by routers & analytics)
+PLACEMENT_SLOTS = [
+    {"value": "training_classes", "label": "Training Classes"},
+    {"value": "technical_assessment", "label": "Technical Assessment"},
+    {"value": "leetcode_hackerrank", "label": "LeetCode / HackerRank Test"},
+    {"value": "mock_interview", "label": "Mock Interview"},
+    {"value": "gd_session", "label": "GD Session"},
+    {"value": "placement_meets", "label": "Placement Meets"},
+]
+PLACEMENT_SLOT_KEYS = {s["value"]: s["label"] for s in PLACEMENT_SLOTS}
+PLACEMENT_SLOT_ALIASES = {
+    "training classes": "training_classes",
+    "technical assessment": "technical_assessment",
+    "leet code/ hackerrank test": "leetcode_hackerrank",
+    "leetcode / hackerrank test": "leetcode_hackerrank",
+    "leetcode/hackerrank": "leetcode_hackerrank",
+    "mock interview": "mock_interview",
+    "gd session": "gd_session",
+    "placement meets": "placement_meets",
+    "placement": "training_classes",
+}

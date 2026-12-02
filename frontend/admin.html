@@ -265,6 +265,30 @@
       <button type="button" class="btn btn-secondary btn-sm" id="modal-daily-close" style="display:inline-flex;align-items:center;padding:0.35rem 0.5rem;" aria-label="Close"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     </div>
 
+    <!-- Session Period & Subject Selector (Academic missed/edit sessions) -->
+    <div id="modal-daily-meta-controls" class="hidden" style="display:flex;flex-wrap:wrap;gap:0.75rem;margin-bottom:0.85rem;padding:0.75rem 1rem;background:#f8fafc;border:1px solid #e2e8f0;border-radius:var(--radius-md);">
+      <div style="flex:1 1 180px;min-width:160px;">
+        <label for="modal-daily-hour" class="text-xs font-bold" style="display:block;color:var(--gray-600);margin-bottom:0.25rem;text-transform:uppercase;letter-spacing:0.04em;">Session Period / Slot</label>
+        <select id="modal-daily-hour" class="form-control" style="font-size:0.82rem;padding:0.35rem 0.6rem;">
+          <option value="DAY">DAY (Whole Day Register)</option>
+          <option value="PERIOD_1">Period 1 (08:45 - 09:35)</option>
+          <option value="PERIOD_2">Period 2 (09:35 - 10:25)</option>
+          <option value="PERIOD_3">Period 3 (10:45 - 11:35)</option>
+          <option value="PERIOD_4">Period 4 (11:35 - 12:25)</option>
+          <option value="PERIOD_5">Period 5 (01:15 - 02:05)</option>
+          <option value="PERIOD_6">Period 6 (02:05 - 02:55)</option>
+          <option value="PERIOD_7">Period 7 (03:05 - 03:55)</option>
+          <option value="PERIOD_8">Period 8 (03:55 - 04:45)</option>
+        </select>
+      </div>
+      <div style="flex:1.4 1 220px;min-width:180px;">
+        <label for="modal-daily-subject" class="text-xs font-bold" style="display:block;color:var(--gray-600);margin-bottom:0.25rem;text-transform:uppercase;letter-spacing:0.04em;">Subject (Optional for Whole Day)</label>
+        <select id="modal-daily-subject" class="form-control" style="font-size:0.82rem;padding:0.35rem 0.6rem;">
+          <option value="">— Whole Day / General —</option>
+        </select>
+      </div>
+    </div>
+
     <!-- Quick action bar -->
     <div class="flex items-center justify-between" style="flex-wrap:wrap;gap:0.75rem;margin-bottom:1rem;background:var(--gray-50);padding:0.75rem 1rem;border-radius:var(--radius-md);border:1px solid var(--gray-200);">
       <div class="flex items-center gap-2">
@@ -3684,7 +3708,7 @@ async function loadDailyAttendanceOverview() {
 
   showLoader(true);
   try {
-    const res = await api.get(`/admin/attendance/overview?date=${encodeURIComponent(dateStr)}`);
+    const res = await api.get(`/admin/attendance/overview?date=${encodeURIComponent(dateStr)}`, { bypassCache: true });
     currentDailyOverviewData = res;
     renderDailyAttendanceOverview(res);
   } catch (err) {
@@ -3849,12 +3873,35 @@ function renderDailyAttendanceOverview(data) {
 }
 
 // ── Daily Attendance Edit Modal Logic ───────────────────────────────────────
+async function loadModalDailySubjects(classId, selectedCode) {
+  const subSel = document.getElementById('modal-daily-subject');
+  if (!subSel) return;
+  subSel.innerHTML = '<option value="">— Whole Day / General —</option>';
+  try {
+    const subjects = await api.get(`/admin/classes/${encodeURIComponent(classId)}/subjects`);
+    if (Array.isArray(subjects)) {
+      subjects.forEach(s => {
+        const code = s.SubjectCode || s.subject_code || s.SubjectID || '';
+        const name = s.SubjectName || s.subject_name || code;
+        if (!code) return;
+        const opt = document.createElement('option');
+        opt.value = code;
+        opt.textContent = `${code} — ${name}`;
+        subSel.appendChild(opt);
+      });
+    }
+  } catch (e) {}
+  if (selectedCode) {
+    subSel.value = selectedCode;
+  }
+}
+
 async function openDailyEditModal(classId, dateStr, hour, subjectId) {
   showLoader(true);
   try {
-    const res = await api.get(`/admin/attendance/daily?class_id=${encodeURIComponent(classId)}&date=${encodeURIComponent(dateStr)}&hour=${encodeURIComponent(hour || 'DAY')}&subject_id=${encodeURIComponent(subjectId || '')}`);
+    const res = await api.get(`/admin/attendance/daily?class_id=${encodeURIComponent(classId)}&date=${encodeURIComponent(dateStr)}&hour=${encodeURIComponent(hour || 'DAY')}&subject_id=${encodeURIComponent(subjectId || '')}`, { bypassCache: true });
     currentEditingDailyData = res;
-    renderDailyAttendanceModal(res);
+    await renderDailyAttendanceModal(res);
   } catch (err) {
     showToast(err.message || 'Failed to load class attendance records.', 'error');
   } finally {
@@ -3863,20 +3910,47 @@ async function openDailyEditModal(classId, dateStr, hour, subjectId) {
 }
 window.openDailyEditModal = openDailyEditModal;
 
-function renderDailyAttendanceModal(data) {
+async function renderDailyAttendanceModal(data) {
   const modal = document.getElementById('daily-attendance-modal');
   const title = document.getElementById('modal-daily-title');
   const facEl = document.getElementById('modal-daily-faculty');
   const tbody = document.getElementById('modal-daily-tbody');
   const searchInput = document.getElementById('modal-daily-search');
+  const metaWrap = document.getElementById('modal-daily-meta-controls');
+  const hourSel = document.getElementById('modal-daily-hour');
+  const subSel = document.getElementById('modal-daily-subject');
 
   if (searchInput) searchInput.value = '';
 
-  title.innerHTML = `Edit Attendance — ${data.class_id} (${data.date} · ${data.hour || 'DAY'})`;
+  const curHour = (data.hour || 'DAY').toUpperCase();
+  const isPlc = (typeof isPlacementSession === 'function' && isPlacementSession())
+    || ['TRAINING_CLASSES', 'TECHNICAL_ASSESSMENT', 'LEETCODE_HACKERRANK', 'MOCK_INTERVIEW', 'GD_SESSION', 'PLACEMENT_MEETS', 'FULL_DAY', 'FORENOON', 'AFTERNOON', 'PLACEMENT'].includes(curHour)
+    || String(data.subject_id || '').toUpperCase().startsWith('TPC')
+    || String(data.subject_id || '').toUpperCase().startsWith('PLC');
+
+  if (metaWrap) {
+    if (isPlc) {
+      metaWrap.classList.add('hidden');
+      metaWrap.style.display = 'none';
+    } else {
+      metaWrap.classList.remove('hidden');
+      metaWrap.style.display = 'flex';
+      if (hourSel) {
+        hourSel.value = Array.from(hourSel.options).some(o => o.value === curHour) ? curHour : 'DAY';
+        hourSel.disabled = Boolean(data.is_submitted);
+      }
+      await loadModalDailySubjects(data.class_id, data.subject_id || '');
+      if (subSel) {
+        subSel.disabled = false;
+      }
+    }
+  }
+
+  title.innerHTML = `${data.is_submitted ? 'Edit Attendance' : 'Enter Missed Attendance'} — ${escapeHtml(data.class_id)} (${escapeHtml(data.date)} · ${escapeHtml(curHour)})`;
   if (data.is_submitted) {
     facEl.innerHTML = `<strong>Submitted by Faculty:</strong> ${escapeHtml(data.faculty_name || data.faculty_id || 'Faculty Staff')} &nbsp;·&nbsp; <span class="text-muted">Recorded: ${escapeHtml(data.last_timestamp || 'Earlier')}</span>`;
   } else {
-    facEl.innerHTML = `<span style="color:var(--warning);">Not yet submitted by faculty — entering as Admin.</span>`;
+    facEl.innerHTML = `<span style="color:var(--warning);">Not yet submitted by faculty — entering missed attendance as HOD / Admin.</span>`;
   }
 
   tbody.innerHTML = '';
@@ -3978,11 +4052,16 @@ async function saveModalModifiedAttendance() {
     attendanceList.push({ reg_no: reg, status: st });
   });
 
+  const metaWrap = document.getElementById('modal-daily-meta-controls');
+  const isMetaVisible = metaWrap && !metaWrap.classList.contains('hidden') && metaWrap.style.display !== 'none';
+  const selectedHour = isMetaVisible ? (document.getElementById('modal-daily-hour')?.value || currentEditingDailyData.hour || 'DAY') : (currentEditingDailyData.hour || 'DAY');
+  const selectedSubject = isMetaVisible ? (document.getElementById('modal-daily-subject')?.value || '') : (currentEditingDailyData.subject_id || '');
+
   const payload = {
     class_id: currentEditingDailyData.class_id,
     date: currentEditingDailyData.date,
-    hour: currentEditingDailyData.hour || 'DAY',
-    subject_id: currentEditingDailyData.subject_id || '',
+    hour: selectedHour,
+    subject_id: selectedSubject,
     attendance: attendanceList,
   };
 
@@ -3998,7 +4077,8 @@ async function saveModalModifiedAttendance() {
     api.clearCache();
     const res = await api.post('/admin/attendance/modify', payload);
     api.clearCache();
-    showToast(res.message || 'Daily attendance modified and resubmitted successfully.', 'success', 4000);
+    closeDailyAttendanceModal();
+    showToast(res.message || 'Daily attendance saved successfully.', 'success', 4000);
     // Immediate refresh of daily overview & admin dashboard analytics & active reports
     await loadDailyAttendanceOverview();
     if (typeof loadDashboardAnalytics === 'function') {

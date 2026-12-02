@@ -12,7 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
 from dependencies import require_role
-from models import ClassRoom, Student, Subject, AttendanceSession, AttendanceRecord, User, Department, PlacementAttendance
+from models import (
+    ClassRoom, Student, Subject, AttendanceSession, AttendanceRecord,
+    User, Department, PlacementAttendance,
+    PLACEMENT_SLOTS, PLACEMENT_SLOT_KEYS, PLACEMENT_SLOT_ALIASES,
+)
 
 ALL_HOURS = ["DAY", "PERIOD_1", "PERIOD_2", "PERIOD_3", "PERIOD_4", "PERIOD_5", "PERIOD_6", "PERIOD_7", "PERIOD_8"]
 HOUR_LABELS = {
@@ -25,28 +29,6 @@ HOUR_LABELS = {
     "PERIOD_6": "Period 6 (02:05 - 02:55)",
     "PERIOD_7": "Period 7 (03:05 - 03:55)",
     "PERIOD_8": "Period 8 (03:55 - 04:45)",
-}
-
-# Dedicated Multi-Slot Placement Training Sessions
-PLACEMENT_SLOTS = [
-    {"value": "training_classes", "label": "Training Classes"},
-    {"value": "technical_assessment", "label": "Technical Assessment"},
-    {"value": "leetcode_hackerrank", "label": "LeetCode / HackerRank Test"},
-    {"value": "mock_interview", "label": "Mock Interview"},
-    {"value": "gd_session", "label": "GD Session"},
-    {"value": "placement_meets", "label": "Placement Meets"},
-]
-PLACEMENT_SLOT_KEYS = {s["value"]: s["label"] for s in PLACEMENT_SLOTS}
-PLACEMENT_SLOT_ALIASES = {
-    "training classes": "training_classes",
-    "technical assessment": "technical_assessment",
-    "leet code/ hackerrank test": "leetcode_hackerrank",
-    "leetcode / hackerrank test": "leetcode_hackerrank",
-    "leetcode/hackerrank": "leetcode_hackerrank",
-    "mock interview": "mock_interview",
-    "gd session": "gd_session",
-    "placement meets": "placement_meets",
-    "placement": "training_classes",
 }
 
 def normalize_placement_slot(val: str) -> str:
