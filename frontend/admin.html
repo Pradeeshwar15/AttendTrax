@@ -3313,7 +3313,8 @@ function renderSectionSummaries(secSummaries) {
   const container = document.getElementById('sec-summary-cards-container');
   if (!container) return;
   const userRole = (typeof getRole === 'function' ? (getRole() || '') : '').toUpperCase();
-  if (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') {
+  const isPlacement = typeof isPlacementSession === 'function' && isPlacementSession();
+  if (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || userRole === 'CHAIRMAN' || userRole === 'CEO' || isPlacement) {
     container.style.display = 'none';
     container.innerHTML = '';
     return;
@@ -6517,6 +6518,9 @@ document.getElementById('hod-password-form')?.addEventListener('submit', async (
       // Hide Placement option from all Academic selectors when not a Placement session
       if (hodDept !== 'PLACEMENT') {
         hidePlacementOptions();
+      } else {
+        const secCards = document.getElementById('sec-summary-cards-container');
+        if (secCards) secCards.style.display = 'none';
       }
 
       // Auto-filter Sanctioned Archive & Daily Register to HOD's department
