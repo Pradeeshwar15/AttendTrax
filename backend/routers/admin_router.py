@@ -35,6 +35,7 @@ from services.sql_analytics import (
     get_placement_attendance_overview,
     get_placement_class_matrix,
     get_placement_class_attendance_report,
+    get_canonical_daily_session_ids_subquery,
 )
 
 def _classes_match(a: str, b: str) -> bool:
@@ -1251,6 +1252,7 @@ async def _get_dept_analytics_metrics(dept_code: str, db: Optional[AsyncSession]
 
     if db is not None:
         try:
+            canonical_sq = get_canonical_daily_session_ids_subquery()
             stmt = (
                 select(
                     AttendanceSession.session_date,
@@ -1264,9 +1266,12 @@ async def _get_dept_analytics_metrics(dept_code: str, db: Optional[AsyncSession]
                 .join(ClassRoom, AttendanceSession.class_id == ClassRoom.id)
                 .join(Department, ClassRoom.department_id == Department.id)
                 .where(
-                    or_(
-                        Department.code == dept,
-                        ClassRoom.class_code.startswith(dept)
+                    and_(
+                        AttendanceSession.id.in_(canonical_sq),
+                        or_(
+                            Department.code == dept,
+                            ClassRoom.class_code.startswith(dept)
+                        )
                     )
                 )
                 .group_by(AttendanceSession.session_date)
@@ -1491,14 +1496,20 @@ async def student_report(
                     detail=f"Access denied: HOD of {hod_dept} cannot view student report for {clean_rn} (outside your department)."
                 )
 
-    stmt_st = select(Student.id).where(Student.reg_no == clean_rn)
-    st_id = (await db.execute(stmt_st)).scalar_one_or_none()
-    if not st_id:
+    stmt_st = select(Student.id, Student.class_id).where(Student.reg_no == clean_rn)
+    st_row = (await db.execute(stmt_st)).first()
+    if not st_row:
         return {"total_hours": 0, "attended_hours": 0, "od_hours": 0, "percentage": 0.0, "subject_summary": [], "datewise": []}
+    st_id, st_class_id = st_row
+
+    canonical_ids = set(
+        (await db.execute(get_canonical_daily_session_ids_subquery(class_id=st_class_id))).scalars().all()
+    )
 
     stmt_rec = (
         select(
             AttendanceRecord.status,
+            AttendanceSession.id,
             AttendanceSession.session_date,
             AttendanceSession.slot_hour,
             Subject.subject_code,
@@ -1511,18 +1522,20 @@ async def student_report(
     )
     records = (await db.execute(stmt_rec)).all()
 
-    total = len(records)
+    total = 0
     attended = 0
     od = 0
     subject_map: Dict[str, Dict] = {}
     date_hour_map: Dict[str, Dict[str, str]] = {}
 
-    for st_val, s_date, s_hour, sub_code, sub_name in records:
+    for st_val, sess_id, s_date, s_hour, sub_code, sub_name in records:
         st_clean = (st_val or "").strip().upper()
-        if st_clean == "P":
-            attended += 1
-        elif st_clean in ("OD", "ONDUTY", "ON DUTY"):
-            od += 1
+        if sess_id in canonical_ids:
+            total += 1
+            if st_clean == "P":
+                attended += 1
+            elif st_clean in ("OD", "ONDUTY", "ON DUTY"):
+                od += 1
 
         d_str = s_date.strftime("%d-%m-%Y") if isinstance(s_date, (date, datetime)) else str(s_date)
         h_str = (s_hour or "DAY").strip().upper()

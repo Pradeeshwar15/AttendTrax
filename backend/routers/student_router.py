@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from database import get_db
 from dependencies import require_role
 from models import Student, ClassRoom, Department, User, AttendanceRecord, AttendanceSession, Subject, PlacementAttendance
+from services.sql_analytics import get_canonical_daily_session_ids_subquery
 
 router = APIRouter(prefix="/student", tags=["Student"])
 
@@ -80,15 +81,15 @@ async def get_attendance(
     uid = current_user.get("user_id") or current_user.get("UserID")
     reg_hint = str(current_user.get("reg_no") or current_user.get("RegNo") or "").strip()
 
-    stmt_st = select(Student.id).where(
+    stmt_st = select(Student.id, Student.class_id).where(
         or_(
             Student.reg_no == reg_hint,
             Student.reg_no == username,
             Student.user_id == (int(uid) if uid and str(uid).isdigit() else -1)
         )
     )
-    st_id = (await db.execute(stmt_st)).scalar_one_or_none()
-    if not st_id:
+    st_row = (await db.execute(stmt_st)).first()
+    if not st_row:
         return {
             "total_hours": 0,
             "attended_hours": 0,
@@ -97,11 +98,17 @@ async def get_attendance(
             "subject_summary": [],
             "datewise": [],
         }
+    st_id, st_class_id = st_row
+
+    canonical_ids = set(
+        (await db.execute(get_canonical_daily_session_ids_subquery(class_id=st_class_id))).scalars().all()
+    )
 
     # Fetch all attendance records with session details
     stmt_rec = (
         select(
             AttendanceRecord.status,
+            AttendanceSession.id,
             AttendanceSession.session_date,
             AttendanceSession.slot_hour,
             Subject.subject_code,
@@ -114,18 +121,20 @@ async def get_attendance(
     )
     records = (await db.execute(stmt_rec)).all()
 
-    total = len(records)
+    total = 0
     attended = 0
     od = 0
     subject_map: Dict[str, Dict] = {}
     date_hour_map: Dict[str, Dict[str, str]] = {}
 
-    for st_val, s_date, s_hour, sub_code, sub_name in records:
+    for st_val, sess_id, s_date, s_hour, sub_code, sub_name in records:
         st_clean = (st_val or "").strip().upper()
-        if st_clean == "P":
-            attended += 1
-        elif st_clean in ("OD", "ONDUTY", "ON DUTY"):
-            od += 1
+        if sess_id in canonical_ids:
+            total += 1
+            if st_clean == "P":
+                attended += 1
+            elif st_clean in ("OD", "ONDUTY", "ON DUTY"):
+                od += 1
 
         d_str = s_date.strftime("%d-%m-%Y") if isinstance(s_date, (date, datetime)) else str(s_date)
         h_str = (s_hour or "DAY").strip().upper()

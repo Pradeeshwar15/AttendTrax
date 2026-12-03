@@ -239,7 +239,21 @@
                   <option value="">— Select Class —</option>
                 </select>
               </div>
-              <div class="form-group" id="academic-subject-group">
+              <div class="form-group" id="academic-hour-group">
+                <label class="form-label" for="sel-hour">Attendance Session / Period</label>
+                <select id="sel-hour" class="form-control">
+                  <option value="DAY">Daily Attendance (Overall Register — No Subject Needed)</option>
+                  <option value="PERIOD_1">Period 1 (08:45 - 09:35)</option>
+                  <option value="PERIOD_2">Period 2 (09:35 - 10:25)</option>
+                  <option value="PERIOD_3">Period 3 (10:45 - 11:35)</option>
+                  <option value="PERIOD_4">Period 4 (11:35 - 12:25)</option>
+                  <option value="PERIOD_5">Period 5 (01:15 - 02:05)</option>
+                  <option value="PERIOD_6">Period 6 (02:05 - 02:55)</option>
+                  <option value="PERIOD_7">Period 7 (03:05 - 03:55)</option>
+                  <option value="PERIOD_8">Period 8 (03:55 - 04:45)</option>
+                </select>
+              </div>
+              <div class="form-group hidden" id="academic-subject-group">
                 <label class="form-label" for="sel-subject" id="subject-select-label">Subject (Department Specific)</label>
                 <select id="sel-subject" class="form-control">
                   <option value="">— Select Subject —</option>
@@ -407,54 +421,156 @@
         </div>
       </section>
 
-      <!-- SUBMITTED ATTENDANCE (READ-ONLY) -->
+      <!-- SUBMITTED ATTENDANCE (READ-ONLY) & SUBJECT LOG BOOK -->
       <section class="section" id="section-submitted">
-        <div class="card" style="margin-bottom:1.25rem;">
-          <div class="card-header" style="flex-wrap:wrap;gap:0.75rem;">
-            <div>
-              <h3 style="display:flex;align-items:center;gap:0.5rem;">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
-                My Submitted Attendance Records
-              </h3>
-              <p class="text-xs text-muted" style="margin-top:0.2rem;">
-                Read-only log of attendance sessions you submitted. Contact your Department HOD if any correction is required.
-              </p>
-            </div>
-            <span class="badge badge-info" id="submitted-count-badge" style="font-weight:700;">— Sessions</span>
-          </div>
-          <div class="card-body">
-            <div class="flex items-center gap-3" style="flex-wrap:wrap;">
-              <div class="form-group" style="margin-bottom:0;min-width:170px;">
-                <label class="form-label" for="sub-date-filter" style="font-size:0.75rem;">Filter by Date (Optional)</label>
-                <input type="date" id="sub-date-filter" class="form-control" style="font-size:0.85rem;padding:0.4rem 0.65rem;" />
+        <div class="flex items-center gap-2" style="margin-bottom:1rem;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-sub-tab-sessions" onclick="switchSubmittedTab('sessions')">
+            My Submitted Sessions
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-sub-tab-logbook" onclick="switchSubmittedTab('logbook')">
+            Class &amp; Subject Log Book Report (Matrix)
+          </button>
+        </div>
+
+        <div id="panel-sub-sessions">
+          <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-header" style="flex-wrap:wrap;gap:0.75rem;">
+              <div>
+                <h3 style="display:flex;align-items:center;gap:0.5rem;">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+                  My Submitted Attendance Records
+                </h3>
+                <p class="text-xs text-muted" style="margin-top:0.2rem;">
+                  Read-only log of attendance sessions you submitted. Contact your Department HOD if any correction is required.
+                </p>
               </div>
-              <div style="display:flex;align-items:flex-end;gap:0.5rem;flex-wrap:wrap;padding-top:1.1rem;">
-                <button type="button" class="btn btn-primary btn-sm" id="sub-filter-btn">Filter Date</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="sub-show-all-btn">Show All Recent</button>
+              <span class="badge badge-info" id="submitted-count-badge" style="font-weight:700;">— Sessions</span>
+            </div>
+            <div class="card-body">
+              <div class="flex items-center gap-3" style="flex-wrap:wrap;">
+                <div class="form-group" style="margin-bottom:0;min-width:170px;">
+                  <label class="form-label" for="sub-date-filter" style="font-size:0.75rem;">Filter by Date (Optional)</label>
+                  <input type="date" id="sub-date-filter" class="form-control" style="font-size:0.85rem;padding:0.4rem 0.65rem;" />
+                </div>
+                <div style="display:flex;align-items:flex-end;gap:0.5rem;flex-wrap:wrap;padding-top:1.1rem;">
+                  <button type="button" class="btn btn-primary btn-sm" id="sub-filter-btn">Filter Date</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="sub-show-all-btn">Show All Recent</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-body" style="padding:0;">
+              <div class="table-wrapper">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Date &amp; Time</th>
+                      <th>Class</th>
+                      <th>Period / Slot</th>
+                      <th>Subject / Topic</th>
+                      <th>Attendance Breakdown</th>
+                      <th>Status</th>
+                      <th style="text-align:center;">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="submitted-sessions-tbody">
+                    <tr><td colspan="7" class="text-center text-muted" style="padding:2rem;">Loading submitted attendance records...</td></tr>
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-body" style="padding:0;">
-            <div class="table-wrapper">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Date &amp; Time</th>
-                    <th>Class</th>
-                    <th>Period / Slot</th>
-                    <th>Subject / Topic</th>
-                    <th>Attendance Breakdown</th>
-                    <th>Status</th>
-                    <th style="text-align:center;">Action</th>
-                  </tr>
-                </thead>
-                <tbody id="submitted-sessions-tbody">
-                  <tr><td colspan="7" class="text-center text-muted" style="padding:2rem;">Loading submitted attendance records...</td></tr>
-                </tbody>
-              </table>
+        <div id="panel-sub-logbook" class="hidden">
+          <div class="card" style="margin-bottom:1.25rem;">
+            <div class="card-header" style="flex-wrap:wrap;gap:0.75rem;">
+              <div>
+                <h3 style="display:flex;align-items:center;gap:0.5rem;">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                  Class &amp; Subject Log Book Report (Date &times; Period Matrix)
+                </h3>
+                <p class="text-xs text-muted" style="margin-top:0.2rem;">
+                  Select a Class and Subject (e.g. Data Structures for III CSE A) to view every student's attendance across Dates &amp; Periods.
+                </p>
+              </div>
+              <div class="flex items-center gap-2" style="flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="export-logbook-csv-btn" disabled>Export CSV</button>
+                <button type="button" class="btn btn-primary btn-sm" id="print-logbook-btn" disabled>Print A4 Log Book</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="flex items-end gap-3" style="flex-wrap:wrap;">
+                <div class="form-group" style="margin-bottom:0;flex:1;min-width:180px;">
+                  <label class="form-label" for="logbook-class" style="font-size:0.75rem;">Class *</label>
+                  <select id="logbook-class" class="form-control" style="font-size:0.85rem;padding:0.42rem 0.65rem;">
+                    <option value="">— Select Class —</option>
+                  </select>
+                </div>
+                <div class="form-group" style="margin-bottom:0;flex:1.2;min-width:210px;">
+                  <label class="form-label" for="logbook-subject" style="font-size:0.75rem;">Subject</label>
+                  <select id="logbook-subject" class="form-control" style="font-size:0.85rem;padding:0.42rem 0.65rem;">
+                    <option value="">All Subjects (Periods 1–8)</option>
+                  </select>
+                </div>
+                <div class="form-group" style="margin-bottom:0;min-width:140px;">
+                  <label class="form-label" for="logbook-start" style="font-size:0.75rem;">From Date</label>
+                  <input type="date" id="logbook-start" class="form-control" style="font-size:0.84rem;padding:0.4rem 0.6rem;" />
+                </div>
+                <div class="form-group" style="margin-bottom:0;min-width:140px;">
+                  <label class="form-label" for="logbook-end" style="font-size:0.75rem;">To Date</label>
+                  <input type="date" id="logbook-end" class="form-control" style="font-size:0.84rem;padding:0.4rem 0.6rem;" />
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="load-logbook-btn" style="min-height:38px;font-weight:700;">
+                  Generate Log Book
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div id="logbook-results-wrap" class="hidden">
+            <div class="kpi-grid" style="margin-bottom:1rem;">
+              <div class="kpi-card">
+                <div class="kpi-info">
+                  <div class="kpi-label">Periods Conducted</div>
+                  <div class="kpi-val" id="lb-kpi-sessions">0</div>
+                  <div class="kpi-sub" id="lb-kpi-subject-sub">—</div>
+                </div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-info">
+                  <div class="kpi-label">Enrolled Students</div>
+                  <div class="kpi-val" id="lb-kpi-students">0</div>
+                  <div class="kpi-sub" id="lb-kpi-class-sub">—</div>
+                </div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-info">
+                  <div class="kpi-label">Class Subject Avg %</div>
+                  <div class="kpi-val" id="lb-kpi-avg">0%</div>
+                  <div class="kpi-sub">Read-only log register</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header" style="flex-wrap:wrap;gap:0.75rem;">
+                <div>
+                  <h3 id="lb-matrix-title">Subject Log Book Matrix</h3>
+                  <p class="text-xs text-muted" style="margin-top:0.15rem;">Student list pinned on left; chronological Date &amp; Period columns across top.</p>
+                </div>
+                <input type="text" id="logbook-search" class="form-control" placeholder="Search reg no or name..." style="max-width:220px;font-size:0.83rem;padding:0.4rem 0.75rem;" />
+              </div>
+              <div class="card-body" style="padding:0;">
+                <div class="logbook-matrix-wrap">
+                  <table class="logbook-matrix-table" id="logbook-matrix-table">
+                    <thead id="logbook-matrix-thead"></thead>
+                    <tbody id="logbook-matrix-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -1081,14 +1197,28 @@ function isPlacementUser() {
   return false;
 }
 
+function syncAcademicHourUI() {
+  const hrGroup = document.getElementById('academic-hour-group');
+  const subjGroup = document.getElementById('academic-subject-group');
+  const hrSel = document.getElementById('sel-hour');
+  if (isPlacementUser()) {
+    if (hrGroup) hrGroup.classList.add('hidden');
+    if (subjGroup) subjGroup.classList.remove('hidden');
+  } else {
+    if (hrGroup) hrGroup.classList.remove('hidden');
+    const curHr = (hrSel?.value || 'DAY').toUpperCase();
+    if (subjGroup) subjGroup.classList.toggle('hidden', curHr === 'DAY');
+  }
+}
+
 function initPlacementMode() {
   if (isPlacementUser()) {
     const banner = document.getElementById('placement-mode-banner');
     if (banner) banner.classList.remove('hidden');
-    const subjGroup = document.getElementById('academic-subject-group');
-    if (subjGroup) subjGroup.classList.remove('hidden');
     const subjLbl = document.getElementById('subject-select-label');
     if (subjLbl) subjLbl.textContent = 'Placement Subject';
+    const logbookBtn = document.getElementById('btn-sub-tab-logbook');
+    if (logbookBtn) logbookBtn.classList.add('hidden');
     const tb = document.getElementById('today-badge');
     if (tb) {
       tb.textContent = 'Placement Session';
@@ -1099,11 +1229,10 @@ function initPlacementMode() {
     const entryTitle = document.querySelector('#section-mark h3');
     if (entryTitle) entryTitle.textContent = 'Placement & Training Attendance Entry';
   } else {
-    const subjGroup = document.getElementById('academic-subject-group');
-    if (subjGroup) subjGroup.classList.remove('hidden');
     const subjLbl = document.getElementById('subject-select-label');
-    if (subjLbl) subjLbl.textContent = 'Subject (Department Specific)';
+    if (subjLbl) subjLbl.textContent = 'Subject (Required for Periods 1–8)';
   }
+  syncAcademicHourUI();
 }
 initPlacementMode();
 
@@ -1170,9 +1299,16 @@ async function loadSubjectsForClass(classId) {
 function updateLoadButtonState() {
   const classId = document.getElementById('sel-class')?.value;
   const subjVal = document.getElementById('sel-subject')?.value;
+  const hrVal = (document.getElementById('sel-hour')?.value || 'DAY').toUpperCase();
   const loadBtn = document.getElementById('load-students-btn');
   if (loadBtn) {
-    loadBtn.disabled = !classId || !subjVal;
+    if (isPlacementUser()) {
+      loadBtn.disabled = !classId || !subjVal;
+    } else if (hrVal === 'DAY') {
+      loadBtn.disabled = !classId;
+    } else {
+      loadBtn.disabled = !classId || !subjVal;
+    }
   }
 }
 
@@ -1189,6 +1325,12 @@ document.getElementById('sel-class').addEventListener('change', async function()
   }
 });
 
+document.getElementById('sel-hour')?.addEventListener('change', () => {
+  syncAcademicHourUI();
+  resetMarkSection();
+  updateLoadButtonState();
+});
+
 document.getElementById('sel-subject')?.addEventListener('change', () => {
   resetMarkSection();
   updateLoadButtonState();
@@ -1201,22 +1343,28 @@ document.getElementById('selection-form').addEventListener('submit', async (e) =
   const subjSel   = document.getElementById('sel-subject');
   const subjVal   = subjSel?.value || '';
   const subjText  = subjSel?.selectedOptions[0]?.text || '';
-  const slotVal   = isPlacementUser() ? (subjVal || 'PLACEMENT').trim().toUpperCase().slice(0, 50) : 'DAY';
+  const academicHr = (document.getElementById('sel-hour')?.value || 'DAY').toUpperCase();
+  const isPlc     = isPlacementUser();
+  const slotVal   = isPlc ? (subjVal || 'PLACEMENT').trim().toUpperCase().slice(0, 50) : academicHr;
 
-  if (!classId || !subjVal) {
-    showToast('Please select both a Class and a Subject before loading students.', 'warning');
+  if (!classId) {
+    showToast('Please select a Class before loading students.', 'warning');
+    return;
+  }
+  if ((isPlc || academicHr !== 'DAY') && !subjVal) {
+    showToast('Please select a Subject for period/placement attendance.', 'warning');
     return;
   }
 
   showLoader(true);
   try {
-    const checkSubj = isPlacementUser() ? (subjText || subjVal) : subjVal;
-    const check = await api.get(`/faculty/attendance/check?class_id=${encodeURIComponent(classId)}&subject_id=${encodeURIComponent(checkSubj)}&hour=${encodeURIComponent(slotVal)}`);
+    const checkSubj = isPlc ? (subjText || subjVal) : (academicHr === 'DAY' ? '' : subjVal);
+    const check = await api.get(`/faculty/attendance/check?class_id=${encodeURIComponent(classId)}&subject_id=${encodeURIComponent(checkSubj)}&hour=${encodeURIComponent(slotVal)}`, { bypassCache: true });
     const alertEl = document.getElementById('already-submitted-alert');
     const msgEl = document.getElementById('already-submitted-msg');
-    const submittedMsg = isPlacementUser()
+    const submittedMsg = isPlc
       ? `Placement Training attendance for ${subjText} has already been recorded for this class today (Read-Only).`
-      : 'Daily attendance for this Class has already been submitted today and cannot be modified.';
+      : `Attendance (${slotVal}) for this Class has already been submitted today and cannot be modified.`;
     if (msgEl) msgEl.textContent = submittedMsg;
     if (alertEl) {
       alertEl.classList.toggle('hidden', !check.already_submitted);
@@ -1317,9 +1465,11 @@ document.getElementById('submit-attendance-btn').addEventListener('click', async
   const subjSel = document.getElementById('sel-subject');
   const subjVal = subjSel?.value || '';
   const subjText = subjSel?.selectedOptions[0]?.text || '';
+  const academicHr = (document.getElementById('sel-hour')?.value || 'DAY').toUpperCase();
+  const isPlc = isPlacementUser();
 
-  const slotVal = isPlacementUser() ? (subjVal || 'PLACEMENT').trim().toUpperCase().slice(0, 50) : 'DAY';
-  const submissionSubj = isPlacementUser() ? (subjText || subjVal) : subjVal;
+  const slotVal = isPlc ? (subjVal || 'PLACEMENT').trim().toUpperCase().slice(0, 50) : academicHr;
+  const submissionSubj = isPlc ? (subjText || subjVal) : (academicHr === 'DAY' ? '' : subjVal);
 
   const attendanceRows = [];
   document.querySelectorAll('#students-tbody .attendance-chip-group').forEach(group => {
@@ -1343,12 +1493,12 @@ document.getElementById('submit-attendance-btn').addEventListener('click', async
     showToast(res.message || 'Attendance submitted!', 'success');
     resetMarkSection();
     const sSubj = document.getElementById('sel-subject');
-    if (isPlacementUser()) {
+    if (isPlc) {
       // Keep class selected so placement faculty can immediately mark another subject for the same class
       if (sSubj) sSubj.value = '';
     } else {
-      document.getElementById('sel-class').value = '';
-      if (sSubj) sSubj.innerHTML = '<option value="">— Select Subject —</option>';
+      // Keep class selected so academic faculty can continue marking Periods 1-8 seamlessly
+      if (sSubj) sSubj.value = '';
     }
     updateLoadButtonState();
   } catch (err) {
@@ -1835,6 +1985,259 @@ document.getElementById('sub-show-all-btn')?.addEventListener('click', () => {
   loadSubmittedAttendances();
 });
 document.getElementById('sub-detail-search')?.addEventListener('input', () => renderSubmittedDetailRows(_submittedDetailStudents));
+
+// ── Class & Subject 2D Log Book Matrix (Name Left × Date+Period Columns) ───
+let _logbookMatrixData = null;
+
+function switchSubmittedTab(tab) {
+  const pSess = document.getElementById('panel-sub-sessions');
+  const pLog = document.getElementById('panel-sub-logbook');
+  const bSess = document.getElementById('btn-sub-tab-sessions');
+  const bLog = document.getElementById('btn-sub-tab-logbook');
+  const isLog = tab === 'logbook';
+  if (pSess) pSess.classList.toggle('hidden', isLog);
+  if (pLog) pLog.classList.toggle('hidden', !isLog);
+  if (bSess) bSess.className = isLog ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm';
+  if (bLog) bLog.className = isLog ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+  if (isLog) populateLogbookClassDropdown();
+}
+window.switchSubmittedTab = switchSubmittedTab;
+
+async function populateLogbookClassDropdown() {
+  const sel = document.getElementById('logbook-class');
+  if (!sel || sel.options.length > 1) return;
+  try {
+    const classes = allClasses && allClasses.length ? allClasses : await api.get('/faculty/classes');
+    classes.forEach(c => {
+      const o = document.createElement('option');
+      o.value = c.ClassID;
+      o.textContent = c.ClassName;
+      sel.appendChild(o);
+    });
+  } catch (e) {}
+}
+
+async function loadLogbookSubjects(classId) {
+  const subSel = document.getElementById('logbook-subject');
+  if (!subSel) return;
+  subSel.innerHTML = '<option value="">All Subjects (Periods 1–8)</option>';
+  if (!classId) return;
+  try {
+    const subs = await api.get(`/faculty/classes/${encodeURIComponent(classId)}/subjects`);
+    if (Array.isArray(subs)) {
+      subs.forEach(s => {
+        const o = document.createElement('option');
+        o.value = s.SubjectID;
+        o.textContent = `${s.SubjectID} - ${s.SubjectName}`;
+        subSel.appendChild(o);
+      });
+    }
+  } catch (e) {}
+}
+
+document.getElementById('logbook-class')?.addEventListener('change', (e) => {
+  loadLogbookSubjects(e.target.value);
+});
+
+async function loadSubjectLogbookReport() {
+  const classId = document.getElementById('logbook-class')?.value || '';
+  const subjectId = document.getElementById('logbook-subject')?.value || '';
+  const startD = document.getElementById('logbook-start')?.value || '';
+  const endD = document.getElementById('logbook-end')?.value || '';
+
+  if (!classId) {
+    showToast('Please select a Class first.', 'warning');
+    return;
+  }
+
+  showLoader(true);
+  try {
+    const qs = new URLSearchParams({ class_id: classId });
+    if (subjectId) qs.set('subject_id', subjectId);
+    if (startD) qs.set('start_date', startD);
+    if (endD) qs.set('end_date', endD);
+
+    const data = await api.get(`/faculty/reports/subject-logbook?${qs.toString()}`, { bypassCache: true });
+    _logbookMatrixData = data;
+    renderSubjectLogbookMatrix(data);
+    document.getElementById('logbook-results-wrap')?.classList.remove('hidden');
+    const expBtn = document.getElementById('export-logbook-csv-btn');
+    const prtBtn = document.getElementById('print-logbook-btn');
+    if (expBtn) expBtn.disabled = false;
+    if (prtBtn) prtBtn.disabled = false;
+  } catch (err) {
+    showToast(err.message || 'Failed to load Subject Log Book.', 'error');
+  } finally {
+    showLoader(false);
+  }
+}
+
+function renderSubjectLogbookMatrix(data) {
+  if (!data) return;
+  const cols = data.columns || [];
+  const rows = data.rows || [];
+  const sum = data.summary || {};
+
+  const kSess = document.getElementById('lb-kpi-sessions');
+  const kSub = document.getElementById('lb-kpi-subject-sub');
+  const kStu = document.getElementById('lb-kpi-students');
+  const kCls = document.getElementById('lb-kpi-class-sub');
+  const kAvg = document.getElementById('lb-kpi-avg');
+  const titleEl = document.getElementById('lb-matrix-title');
+
+  if (kSess) kSess.textContent = sum.total_sessions || 0;
+  if (kSub) kSub.textContent = data.subject_label || 'All Subjects';
+  if (kStu) kStu.textContent = sum.total_students || 0;
+  if (kCls) kCls.textContent = data.class_name || data.class_id;
+  if (kAvg) {
+    const avg = sum.avg_percentage || 0;
+    kAvg.textContent = `${avg}%`;
+    kAvg.style.color = avg >= 75 ? 'var(--success)' : 'var(--danger)';
+  }
+  if (titleEl) titleEl.textContent = `${data.class_name || data.class_id} — ${data.subject_label || 'Subject Log Book'}`;
+
+  const thead = document.getElementById('logbook-matrix-thead');
+  const tbody = document.getElementById('logbook-matrix-tbody');
+  if (!thead || !tbody) return;
+
+  const colHeaders = cols.map(c => {
+    const tip = `${c.date} · ${c.hour}${c.subject_code ? ' · ' + c.subject_code : ''} (${c.faculty_name || 'Faculty'})`;
+    return `<th title="${escapeHtml(tip)}" style="text-align:center;min-width:74px;">
+      <div style="font-size:0.74rem;font-weight:800;color:var(--gray-900);">${escapeHtml(c.short_date || c.date)}</div>
+      <div style="font-size:0.68rem;font-weight:700;color:var(--brand-600);">${escapeHtml(c.short_hour || c.hour)}${c.subject_code && data.subject_id === 'ALL' ? ' · ' + escapeHtml(c.subject_code) : ''}</div>
+    </th>`;
+  }).join('');
+
+  thead.innerHTML = `
+    <tr>
+      <th class="lb-sticky-col-1">#</th>
+      <th class="lb-sticky-col-2">Register No</th>
+      <th class="lb-sticky-col-3">Student Name</th>
+      ${colHeaders}
+      <th style="text-align:center;min-width:85px;">Attended</th>
+      <th style="text-align:center;min-width:80px;">Subject %</th>
+    </tr>
+  `;
+
+  const q = (document.getElementById('logbook-search')?.value || '').trim().toLowerCase();
+  const filtered = rows.filter(r =>
+    !q || String(r.reg_no || '').toLowerCase().includes(q) || String(r.name || '').toLowerCase().includes(q)
+  );
+
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="${cols.length + 5}" class="text-center text-muted" style="padding:2rem;">No students match your filter.</td></tr>`;
+    return;
+  }
+
+  if (!cols.length) {
+    tbody.innerHTML = filtered.map((r, idx) => `
+      <tr>
+        <td class="lb-sticky-col-1" style="color:var(--gray-400);">${idx + 1}</td>
+        <td class="lb-sticky-col-2"><span class="tag font-mono font-bold">${escapeHtml(r.reg_no)}</span></td>
+        <td class="lb-sticky-col-3 font-semibold">${escapeHtml(r.name)}</td>
+        <td style="text-align:center;">0 / 0</td>
+        <td style="text-align:center;"><span class="badge badge-info">0%</span></td>
+      </tr>
+    `).join('');
+    return;
+  }
+
+  tbody.innerHTML = filtered.map((r, idx) => {
+    const cells = cols.map(c => {
+      const st = (r.statuses?.[String(c.session_id)] || '-').toUpperCase();
+      const cls = st === 'P' ? 'lb-cell-p' : st === 'A' ? 'lb-cell-a' : st === 'OD' ? 'lb-cell-od' : 'lb-cell-dash';
+      return `<td style="text-align:center;"><span class="lb-cell-badge ${cls}">${escapeHtml(st)}</span></td>`;
+    }).join('');
+
+    const pctCls = r.percentage >= 75 ? 'badge-present' : r.percentage >= 65 ? 'badge-warning' : 'badge-absent';
+    return `
+      <tr>
+        <td class="lb-sticky-col-1" style="color:var(--gray-400);">${idx + 1}</td>
+        <td class="lb-sticky-col-2"><span class="tag font-mono font-bold">${escapeHtml(r.reg_no)}</span></td>
+        <td class="lb-sticky-col-3 font-semibold" style="color:var(--gray-900);">${escapeHtml(r.name)}</td>
+        ${cells}
+        <td style="text-align:center;font-weight:700;">${r.attended} / ${r.total}</td>
+        <td style="text-align:center;"><span class="badge ${pctCls}">${r.percentage}%</span></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+async function exportSubjectLogbookCsv() {
+  const classId = document.getElementById('logbook-class')?.value || '';
+  if (!classId) return;
+  const subjectId = document.getElementById('logbook-subject')?.value || '';
+  const startD = document.getElementById('logbook-start')?.value || '';
+  const endD = document.getElementById('logbook-end')?.value || '';
+  const qs = new URLSearchParams({ class_id: classId });
+  if (subjectId) qs.set('subject_id', subjectId);
+  if (startD) qs.set('start_date', startD);
+  if (endD) qs.set('end_date', endD);
+
+  try {
+    const token = getToken();
+    const res = await fetch(`${API_BASE}/faculty/reports/subject-logbook/export?${qs.toString()}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    if (!res.ok) throw new Error(`Export failed (${res.status})`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `LogBook_${classId}_${subjectId || 'ALL'}_${todayShort()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Log Book Matrix exported to CSV!', 'success');
+  } catch (err) {
+    showToast(err.message || 'Failed to export Log Book CSV.', 'error');
+  }
+}
+
+function printSubjectLogbook() {
+  const data = _logbookMatrixData;
+  if (!data) return;
+  const cols = data.columns || [];
+  const rows = data.rows || [];
+
+  const thCols = cols.map(c => `<th>${escapeHtml(c.short_date)}<br/>${escapeHtml(c.short_hour)}</th>`).join('');
+  const trRows = rows.map((r, i) => {
+    const tds = cols.map(c => {
+      const st = r.statuses?.[String(c.session_id)] || '-';
+      const colStyle = st === 'A' ? 'color:#dc2626;font-weight:700;' : st === 'OD' ? 'color:#d97706;font-weight:700;' : '';
+      return `<td style="text-align:center;${colStyle}">${escapeHtml(st)}</td>`;
+    }).join('');
+    return `<tr><td>${i + 1}</td><td>${escapeHtml(r.reg_no)}</td><td>${escapeHtml(r.name)}</td>${tds}<td style="text-align:center;font-weight:700;">${r.attended}/${r.total}</td><td style="text-align:center;font-weight:700;">${r.percentage}%</td></tr>`;
+  }).join('');
+
+  const html = `<!DOCTYPE html>
+  <html lang="en"><head><meta charset="UTF-8"/><title>Faculty Log Book - ${escapeHtml(data.class_id)}</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 16px; color: #0f172a; }
+    h2 { margin: 0 0 4px; font-size: 16px; }
+    .sub { font-size: 12px; color: #475569; margin-bottom: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    th, td { border: 1px solid #cbd5e1; padding: 4px 6px; }
+    th { background: #f1f5f9; }
+    @page { size: A4 landscape; margin: 10mm; }
+    @media print { .no-print { display: none; } }
+  </style></head><body>
+  <div class="no-print" style="margin-bottom:10px;"><button onclick="window.print()" style="padding:6px 14px;background:#1e40af;color:#fff;border:none;border-radius:4px;font-weight:700;cursor:pointer;">Print Log Book (A4 Landscape)</button></div>
+  <h2>Adhi College of Engineering &amp; Technology — Subject Attendance Log Book</h2>
+  <div class="sub">Class: <strong>${escapeHtml(data.class_name || data.class_id)}</strong> (${escapeHtml(data.class_id)}) · Subject: <strong>${escapeHtml(data.subject_label || 'All')}</strong> · Sessions: <strong>${cols.length}</strong> · Faculty: <strong>${escapeHtml(getName() || 'Faculty')}</strong></div>
+  <table><thead><tr><th>#</th><th>Register No</th><th>Student Name</th>${thCols}<th>Att/Tot</th><th>%</th></tr></thead><tbody>${trRows}</tbody></table>
+  </body></html>`;
+
+  const w = window.open('', '_blank', 'width=1100,height=750');
+  if (!w) { showToast('Please allow pop-ups to print the Log Book.', 'warning'); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
+document.getElementById('load-logbook-btn')?.addEventListener('click', loadSubjectLogbookReport);
+document.getElementById('export-logbook-csv-btn')?.addEventListener('click', exportSubjectLogbookCsv);
+document.getElementById('print-logbook-btn')?.addEventListener('click', printSubjectLogbook);
+document.getElementById('logbook-search')?.addEventListener('input', () => {
+  if (_logbookMatrixData) renderSubjectLogbookMatrix(_logbookMatrixData);
+});
 </script>
 <!-- Read-Only Submitted Attendance Detail Modal -->
 <div id="submitted-detail-modal" class="modal-overlay hidden" role="dialog" aria-modal="true">

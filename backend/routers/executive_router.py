@@ -24,6 +24,7 @@ from models import (
     PlacementAttendance
 )
 from routers.admin_router import _ADMIN_ANALYTICS_CACHE
+from services.sql_analytics import get_canonical_daily_session_ids_subquery
 
 router = APIRouter(prefix="/admin/executive", tags=["Executive Principal Intelligence"])
 
@@ -136,13 +137,17 @@ async def get_executive_dashboard(
     pending_leaves_count = (await db.execute(pending_leaves_q)).scalar() or 0
     faculty_on_leave_today = (await db.execute(faculty_on_leave_q)).scalar() or 0
 
-    # 5. Fast Student Attendance Aggregation (Single Index Scan on AttendanceRecord, Zero SQL Joins)
+    canonical_daily_sq = get_canonical_daily_session_ids_subquery()
+
+    # 5. Fast Student Attendance Aggregation (Canonical 1 daily session per class per date)
     att_stmt = (
         select(
             AttendanceRecord.student_id,
             func.count(AttendanceRecord.id).label("total"),
             func.sum(case((AttendanceRecord.status.in_(["P", "OD"]), 1), else_=0)).label("present")
         )
+        .join(AttendanceSession, AttendanceRecord.session_id == AttendanceSession.id)
+        .where(AttendanceSession.id.in_(canonical_daily_sq))
         .group_by(AttendanceRecord.student_id)
     )
     att_rows = (await db.execute(att_stmt)).all()
@@ -408,6 +413,7 @@ async def get_campus_defaulters(
     """
     Returns campus-wide or department-specific defaulter students (<75%) categorized by risk level.
     """
+    canonical_daily_sq = get_canonical_daily_session_ids_subquery()
     stmt = (
         select(
             Student.reg_no,
@@ -423,6 +429,8 @@ async def get_campus_defaulters(
         .join(ClassRoom, Student.class_id == ClassRoom.id)
         .join(Department, Student.department_id == Department.id)
         .join(AttendanceRecord, Student.id == AttendanceRecord.student_id)
+        .join(AttendanceSession, AttendanceRecord.session_id == AttendanceSession.id)
+        .where(AttendanceSession.id.in_(canonical_daily_sq))
         .group_by(
             Student.id,
             Student.reg_no,

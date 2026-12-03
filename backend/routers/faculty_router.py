@@ -1,11 +1,14 @@
 # =============================================================================
 # routers/faculty_router.py  –  Faculty endpoints with Sub-10ms SQL Performance
 # =============================================================================
+import csv
+import io
 import re
 from datetime import date, datetime, timezone, timedelta
 from typing import Dict, List, Optional, Union
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select, and_, or_, func, case, text, desc
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +20,7 @@ from models import (
     User, Department, PlacementAttendance,
     PLACEMENT_SLOTS, PLACEMENT_SLOT_KEYS, PLACEMENT_SLOT_ALIASES,
 )
-from services.sql_analytics import format_ist_timestamp, parse_date_str
+from services.sql_analytics import format_ist_timestamp, parse_date_str, get_canonical_daily_session_ids_subquery
 
 ALL_HOURS = ["DAY", "PERIOD_1", "PERIOD_2", "PERIOD_3", "PERIOD_4", "PERIOD_5", "PERIOD_6", "PERIOD_7", "PERIOD_8"]
 HOUR_LABELS = {
@@ -223,7 +226,7 @@ class AttendanceEntry(BaseModel):
 
 class SubmitAttendanceRequest(BaseModel):
     class_id: str
-    subject_id: str
+    subject_id: Optional[str] = ""
     hour: str = "DAY"   # Defaults to single daily attendance "DAY"
     attendance: List[AttendanceEntry]
 
@@ -361,6 +364,13 @@ async def submit_attendance(
                 detail="Academic faculty cannot submit placement training attendance. Only Placement department faculty is authorized."
             )
 
+        # Period 1..8 requires a subject; Daily (DAY) register needs no subject
+        if hour_val not in ("DAY", "DAILY") and not str(body.subject_id or "").strip():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Subject is required for hourly period attendance (Period 1 to Period 8)."
+            )
+
         params.update({
             "slot_hour": hour_val,
             "session_type": "DAILY" if hour_val in ("DAILY", "DAY") else "HOURLY",
@@ -436,11 +446,25 @@ async def submit_attendance(
                 detail=f"Attendance for {body.class_id} on {today_str} ({hour_val}) has already been submitted and is locked.",
             )
 
+        # Clear cached analytics so HOD/Principal/Executive portals update immediately
+        try:
+            from routers.admin_router import _ADMIN_ANALYTICS_CACHE, _DEPT_ANALYTICS_CACHE
+            from routers.executive_router import _DASHBOARD_CACHE, _RADAR_CACHE
+            from services.cache_service import cache
+            _ADMIN_ANALYTICS_CACHE.clear()
+            _DEPT_ANALYTICS_CACHE.clear()
+            _DASHBOARD_CACHE.clear()
+            _RADAR_CACHE.clear()
+            cache.clear()
+        except Exception:
+            pass
+
         return {
-            "message": f"Academic attendance saved successfully for {row.inserted_count} student(s).",
+            "message": f"Academic attendance ({hour_val}) saved successfully for {row.inserted_count} student(s).",
             "date": today_str,
             "status": "CONFIRMED",
             "type": "ACADEMIC",
+            "hour": hour_val,
             "inserted": row.inserted_count
         }
 
@@ -498,6 +522,7 @@ async def check_slot(
 @router.get("/reports/class/{class_id}")
 async def get_class_report(
     class_id: str,
+    subject_id: Optional[str] = None,
     current_user: dict = Depends(require_role("FACULTY", "ADMIN", "CLASS_INCHARGE", "DEPT_ADMIN", "SUPER_ADMIN", "CHAIRMAN", "CEO")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -531,8 +556,8 @@ async def get_class_report(
                         .where(PlacementAttendance.student_id.in_(stu_ids))
                         .group_by(PlacementAttendance.student_id)
                     )
-                else:
-                    # Compute statistics strictly from academic attendance_records
+                elif subject_id and subject_id.strip():
+                    clean_sub = subject_id.strip().upper()
                     rec_stmt = (
                         select(
                             AttendanceRecord.student_id,
@@ -541,7 +566,35 @@ async def get_class_report(
                             func.sum(case((AttendanceRecord.status == "A", 1), else_=0)).label("absent"),
                             func.sum(case((AttendanceRecord.status == "OD", 1), else_=0)).label("od")
                         )
-                        .where(AttendanceRecord.student_id.in_(stu_ids))
+                        .join(AttendanceSession, AttendanceRecord.session_id == AttendanceSession.id)
+                        .join(Subject, AttendanceSession.subject_id == Subject.id)
+                        .where(
+                            and_(
+                                AttendanceRecord.student_id.in_(stu_ids),
+                                AttendanceSession.class_id == cid,
+                                func.upper(Subject.subject_code) == clean_sub,
+                            )
+                        )
+                        .group_by(AttendanceRecord.student_id)
+                    )
+                else:
+                    # Overall academic report strictly uses 1 canonical daily session per date
+                    canonical_sq = get_canonical_daily_session_ids_subquery(class_id=cid)
+                    rec_stmt = (
+                        select(
+                            AttendanceRecord.student_id,
+                            func.count(AttendanceRecord.id).label("total"),
+                            func.sum(case((AttendanceRecord.status.in_(["P", "OD"]), 1), else_=0)).label("present"),
+                            func.sum(case((AttendanceRecord.status == "A", 1), else_=0)).label("absent"),
+                            func.sum(case((AttendanceRecord.status == "OD", 1), else_=0)).label("od")
+                        )
+                        .join(AttendanceSession, AttendanceRecord.session_id == AttendanceSession.id)
+                        .where(
+                            and_(
+                                AttendanceRecord.student_id.in_(stu_ids),
+                                AttendanceSession.id.in_(canonical_sq),
+                            )
+                        )
                         .group_by(AttendanceRecord.student_id)
                     )
 
@@ -830,3 +883,241 @@ async def get_faculty_submitted_attendance_detail(
         "lock_status": "LOCKED",
         "students": [{"reg_no": rn, "name": nm, "status": pl.status} for pl, rn, nm in rows],
     }
+
+
+def _short_period_label(hour_str: str) -> str:
+    h = str(hour_str or "DAY").strip().upper()
+    if h.startswith("PERIOD_"):
+        return f"P{h.replace('PERIOD_', '')}"
+    if h in ("DAY", "DAILY"):
+        return "DAY"
+    return h[:8]
+
+
+async def _build_subject_logbook_data(
+    db: AsyncSession,
+    class_id: str,
+    subject_id: Optional[str] = "",
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+) -> dict:
+    """Build 2D Class + Subject Log Book Matrix (students left x chronological Date+Period columns)."""
+    clean_cid = str(class_id or "").strip().upper()
+    if not clean_cid:
+        raise HTTPException(status_code=400, detail="class_id is required.")
+
+    cls_cond = or_(ClassRoom.class_code == clean_cid, ClassRoom.id == int(clean_cid)) if clean_cid.isdigit() else (ClassRoom.class_code == clean_cid)
+    cls_row = (
+        await db.execute(
+            select(ClassRoom, Department.code)
+            .join(Department, ClassRoom.department_id == Department.id)
+            .where(cls_cond)
+        )
+    ).first()
+    if not cls_row:
+        raise HTTPException(status_code=404, detail=f"Class '{clean_cid}' not found.")
+
+    cls_obj, dept_code = cls_row
+    c_pk = cls_obj.id
+
+    students = (
+        await db.execute(
+            select(Student)
+            .where(and_(Student.class_id == c_pk, Student.status == "ACTIVE"))
+            .order_by(Student.reg_no)
+        )
+    ).scalars().all()
+
+    clean_sub = str(subject_id or "").strip().upper()
+    if clean_sub == "ALL":
+        clean_sub = ""
+
+    sub_name_label = "All Subjects (Period Register)"
+    if clean_sub:
+        sub_obj = (
+            await db.execute(
+                select(Subject).where(
+                    and_(
+                        Subject.department_id == cls_obj.department_id,
+                        or_(func.upper(Subject.subject_code) == clean_sub, Subject.id == (int(clean_sub) if clean_sub.isdigit() else -1))
+                    )
+                )
+            )
+        ).scalar_one_or_none()
+        if sub_obj:
+            sub_name_label = f"{sub_obj.subject_code} - {sub_obj.subject_name}"
+        else:
+            sub_name_label = clean_sub
+
+    sess_stmt = (
+        select(
+            AttendanceSession,
+            Subject.subject_code,
+            Subject.subject_name,
+            User.full_name.label("faculty_name"),
+        )
+        .outerjoin(Subject, AttendanceSession.subject_id == Subject.id)
+        .outerjoin(User, AttendanceSession.faculty_id == User.id)
+        .where(AttendanceSession.class_id == c_pk)
+    )
+    if clean_sub:
+        sess_stmt = sess_stmt.where(func.upper(Subject.subject_code) == clean_sub)
+    else:
+        sess_stmt = sess_stmt.where(AttendanceSession.slot_hour != "DAY")
+
+    parsed_start = parse_date_str(start_date) if start_date else None
+    parsed_end = parse_date_str(end_date) if end_date else None
+    if parsed_start:
+        sess_stmt = sess_stmt.where(AttendanceSession.session_date >= parsed_start)
+    if parsed_end:
+        sess_stmt = sess_stmt.where(AttendanceSession.session_date <= parsed_end)
+
+    sess_stmt = sess_stmt.order_by(
+        AttendanceSession.session_date.asc(),
+        AttendanceSession.slot_hour.asc(),
+        AttendanceSession.submitted_at.asc(),
+        AttendanceSession.id.asc(),
+    )
+    sess_rows = (await db.execute(sess_stmt)).all()
+
+    columns = []
+    sess_ids = []
+    for s, scode, sname, fname in sess_rows:
+        sess_ids.append(s.id)
+        d_full = s.session_date.strftime("%d-%m-%Y")
+        d_short = s.session_date.strftime("%d-%m")
+        hr_short = _short_period_label(s.slot_hour)
+        columns.append({
+            "session_id": s.id,
+            "date": d_full,
+            "iso_date": s.session_date.isoformat(),
+            "short_date": d_short,
+            "hour": s.slot_hour or "DAY",
+            "short_hour": hr_short,
+            "header_label": f"{d_short} · {hr_short}",
+            "subject_code": scode or "",
+            "subject_name": sname or "Daily Register",
+            "faculty_name": fname or "Faculty",
+        })
+
+    # Student_id -> {session_id: status}
+    rec_grid: Dict[int, Dict[int, str]] = {}
+    if sess_ids:
+        rec_rows = (
+            await db.execute(
+                select(AttendanceRecord.student_id, AttendanceRecord.session_id, AttendanceRecord.status)
+                .where(AttendanceRecord.session_id.in_(sess_ids))
+            )
+        ).all()
+        for sid, sess_id, st_val in rec_rows:
+            rec_grid.setdefault(sid, {})[sess_id] = str(st_val or "-").strip().upper()
+
+    rows = []
+    pct_sum = 0.0
+    for s in students:
+        s_map = rec_grid.get(s.id, {})
+        statuses = {}
+        p_cnt = 0
+        a_cnt = 0
+        od_cnt = 0
+        for col in columns:
+            sid_key = col["session_id"]
+            st = s_map.get(sid_key, "-")
+            statuses[str(sid_key)] = st
+            if st == "P":
+                p_cnt += 1
+            elif st == "A":
+                a_cnt += 1
+            elif st in ("OD", "ONDUTY", "ON DUTY"):
+                od_cnt += 1
+        tot = p_cnt + a_cnt + od_cnt
+        att = p_cnt + od_cnt
+        pct = round((att / tot) * 100, 1) if tot > 0 else 0.0
+        pct_sum += pct
+        rows.append({
+            "reg_no": s.reg_no,
+            "name": s.name,
+            "statuses": statuses,
+            "present": p_cnt,
+            "absent": a_cnt,
+            "od": od_cnt,
+            "attended": att,
+            "total": tot,
+            "percentage": pct,
+        })
+
+    avg_pct = round(pct_sum / len(rows), 1) if (rows and columns) else 0.0
+    return {
+        "read_only": True,
+        "class_id": cls_obj.class_code,
+        "class_name": cls_obj.class_name,
+        "department": dept_code,
+        "subject_id": clean_sub or "ALL",
+        "subject_label": sub_name_label,
+        "columns": columns,
+        "rows": rows,
+        "summary": {
+            "total_sessions": len(columns),
+            "total_students": len(rows),
+            "avg_percentage": avg_pct,
+        },
+    }
+
+
+@router.get("/reports/subject-logbook")
+async def get_subject_logbook_matrix(
+    class_id: str,
+    subject_id: Optional[str] = "",
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    current_user: dict = _faculty_dep,
+    db: AsyncSession = Depends(get_db),
+):
+    """Return 2D Class + Subject Log Book Matrix (students on left, Date & Period columns on top)."""
+    return await _build_subject_logbook_data(db, class_id, subject_id, start_date, end_date)
+
+
+@router.get("/reports/subject-logbook/export")
+async def export_subject_logbook_matrix_csv(
+    class_id: str,
+    subject_id: Optional[str] = "",
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    current_user: dict = _faculty_dep,
+    db: AsyncSession = Depends(get_db),
+):
+    """Export 2D Class + Subject Log Book Matrix as CSV."""
+    data = await _build_subject_logbook_data(db, class_id, subject_id, start_date, end_date)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+
+    col_headers = [
+        f"{c['date']} ({c['short_hour']})" + (f" [{c['subject_code']}]" if c["subject_code"] else "")
+        for c in data["columns"]
+    ]
+    writer.writerow(["#", "Register No", "Student Name", *col_headers, "Present", "Absent", "OD", "Attended", "Total", "Subject %"])
+
+    for idx, r in enumerate(data["rows"], 1):
+        cell_vals = [r["statuses"].get(str(c["session_id"]), "-") for c in data["columns"]]
+        writer.writerow([
+            idx,
+            r["reg_no"],
+            r["name"],
+            *cell_vals,
+            r["present"],
+            r["absent"],
+            r["od"],
+            r["attended"],
+            r["total"],
+            f"{r['percentage']}%",
+        ])
+
+    fname = f"LogBook_{data['class_id']}_{data['subject_id']}_{date.today().isoformat()}.csv"
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": f"attachment; filename={fname}",
+            "Access-Control-Expose-Headers": "Content-Disposition",
+        },
+    )

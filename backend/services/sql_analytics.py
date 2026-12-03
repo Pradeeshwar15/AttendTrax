@@ -15,6 +15,26 @@ from models import (
 
 ALL_HOURS = ["DAY", "PERIOD_1", "PERIOD_2", "PERIOD_3", "PERIOD_4", "PERIOD_5", "PERIOD_6", "PERIOD_7", "PERIOD_8", "PLACEMENT"]
 
+
+def get_canonical_daily_session_ids_subquery(class_id: Optional[int] = None):
+    """
+    Returns a SQLAlchemy Select picking 1 canonical daily session per (class_id, session_date):
+    - Prefers explicit DAY / DAILY register sessions first (priority 0).
+    - Otherwise picks the earliest submitted period session on that date (priority 1, submitted_at ASC, id ASC).
+    """
+    priority_expr = case((AttendanceSession.slot_hour.in_(["DAY", "DAILY"]), 0), else_=1)
+    base_q = select(
+        AttendanceSession.id.label("sess_id"),
+        func.row_number().over(
+            partition_by=(AttendanceSession.class_id, AttendanceSession.session_date),
+            order_by=(priority_expr.asc(), AttendanceSession.submitted_at.asc(), AttendanceSession.id.asc()),
+        ).label("rn"),
+    )
+    if class_id is not None:
+        base_q = base_q.where(AttendanceSession.class_id == class_id)
+    ranked_sq = base_q.subquery()
+    return select(ranked_sq.c.sess_id).where(ranked_sq.c.rn == 1)
+
 def get_ist_today_str() -> str:
     ist_tz = timezone(timedelta(hours=5, minutes=30))
     return datetime.now(ist_tz).strftime("%d-%m-%Y")
@@ -77,7 +97,9 @@ async def compute_sql_admin_analytics(db: AsyncSession) -> Dict[str, Any]:
         if ccode and ccode in class_student_count:
             class_student_count[ccode] += 1
 
-    # 3. Overall attendance aggregated by class
+    canonical_daily_sq = get_canonical_daily_session_ids_subquery()
+
+    # 3. Overall attendance aggregated by class (strictly 1 canonical daily session per class per day)
     stmt_class_agg = (
         select(
             AttendanceSession.class_id,
@@ -92,11 +114,12 @@ async def compute_sql_admin_analytics(db: AsyncSession) -> Dict[str, Any]:
             func.sum(case((and_(AttendanceSession.session_date == today_date, AttendanceRecord.status == "OD"), 1), else_=0)).label("today_od")
         )
         .join(AttendanceRecord, AttendanceRecord.session_id == AttendanceSession.id)
+        .where(AttendanceSession.id.in_(canonical_daily_sq))
         .group_by(AttendanceSession.class_id)
     )
     class_agg_rows = {r[0]: r for r in (await db.execute(stmt_class_agg)).all()}
 
-    # 4. Student defaulters (< 75% attendance)
+    # 4. Student defaulters (< 75% attendance on canonical daily attendance)
     stmt_stu_agg = (
         select(
             Student.reg_no,
@@ -108,7 +131,8 @@ async def compute_sql_admin_analytics(db: AsyncSession) -> Dict[str, Any]:
             func.sum(case((AttendanceRecord.status == "OD", 1), else_=0)).label("od")
         )
         .join(AttendanceRecord, AttendanceRecord.student_id == Student.id)
-        .where(Student.status == "ACTIVE")
+        .join(AttendanceSession, AttendanceRecord.session_id == AttendanceSession.id)
+        .where(and_(Student.status == "ACTIVE", AttendanceSession.id.in_(canonical_daily_sq)))
         .group_by(Student.id, Student.reg_no, Student.name, Student.class_id)
     )
     stu_agg_rows = (await db.execute(stmt_stu_agg)).all()
@@ -210,7 +234,7 @@ async def compute_sql_admin_analytics(db: AsyncSession) -> Dict[str, Any]:
             "subjects": []
         })
 
-    # 6. 14-day trend query
+    # 6. 14-day trend query (canonical daily sessions)
     stmt_trend = (
         select(
             AttendanceSession.session_date,
@@ -218,6 +242,7 @@ async def compute_sql_admin_analytics(db: AsyncSession) -> Dict[str, Any]:
             func.sum(case((AttendanceRecord.status.in_(["P", "OD"]), 1), else_=0)).label("attended")
         )
         .join(AttendanceRecord, AttendanceRecord.session_id == AttendanceSession.id)
+        .where(AttendanceSession.id.in_(canonical_daily_sq))
         .group_by(AttendanceSession.session_date)
         .order_by(AttendanceSession.session_date.asc())
     )
@@ -309,7 +334,9 @@ async def get_sql_class_attendance_report(db: AsyncSession, class_id: str) -> Li
     date_stmt = select(func.count(func.distinct(AttendanceSession.session_date))).where(AttendanceSession.class_id == c_pk)
     working_days = (await db.execute(date_stmt)).scalar() or 0
 
-    # Student stats
+    canonical_sq = get_canonical_daily_session_ids_subquery(class_id=c_pk)
+
+    # Student stats (canonical daily attendance: 1 record per day)
     rec_stmt = (
         select(
             AttendanceRecord.student_id,
@@ -318,7 +345,13 @@ async def get_sql_class_attendance_report(db: AsyncSession, class_id: str) -> Li
             func.sum(case((AttendanceRecord.status == "A", 1), else_=0)).label("absent"),
             func.sum(case((AttendanceRecord.status == "OD", 1), else_=0)).label("od")
         )
-        .where(AttendanceRecord.student_id.in_(stu_ids))
+        .join(AttendanceSession, AttendanceRecord.session_id == AttendanceSession.id)
+        .where(
+            and_(
+                AttendanceRecord.student_id.in_(stu_ids),
+                AttendanceSession.id.in_(canonical_sq)
+            )
+        )
         .group_by(AttendanceRecord.student_id)
     )
     rec_map = {r[0]: r for r in (await db.execute(rec_stmt)).all()}
@@ -393,6 +426,8 @@ async def get_sql_class_matrix(
     start_d = date(target_year, target_month, 1)
     end_d = date(target_year, target_month, num_days)
 
+    canonical_sq = get_canonical_daily_session_ids_subquery(class_id=c_pk)
+
     stmt_records = (
         select(
             AttendanceRecord.student_id,
@@ -404,7 +439,8 @@ async def get_sql_class_matrix(
             and_(
                 AttendanceSession.class_id == c_pk,
                 AttendanceSession.session_date >= start_d,
-                AttendanceSession.session_date <= end_d
+                AttendanceSession.session_date <= end_d,
+                AttendanceSession.id.in_(canonical_sq)
             )
         )
     )
@@ -1624,7 +1660,8 @@ async def get_sql_daily_status_students(
                 "date": target_date.strftime("%d-%m-%Y")
             })
     else:
-        # Query academic attendance records
+        canonical_sq = get_canonical_daily_session_ids_subquery()
+        # Query academic attendance records (1 canonical daily session per class on target_date)
         stmt = (
             select(
                 AttendanceRecord.status,
@@ -1647,7 +1684,8 @@ async def get_sql_daily_status_students(
             .where(
                 and_(
                     AttendanceSession.session_date == target_date,
-                    AttendanceRecord.status == norm_status
+                    AttendanceRecord.status == norm_status,
+                    AttendanceSession.id.in_(canonical_sq)
                 )
             )
         )
