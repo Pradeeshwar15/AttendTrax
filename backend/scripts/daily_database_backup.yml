@@ -27,9 +27,9 @@ jobs:
 
       - name: Run Master Database Backup Engine
         env:
-          ATTENDTRAX_API_URL: ${{ secrets.ATTENDTRAX_API_URL || 'https://attendtrax-api.onrender.com' }}
-          BACKUP_PRINCIPAL_USER: ${{ secrets.BACKUP_PRINCIPAL_USER || 'principal' }}
-          BACKUP_PRINCIPAL_PASS: ${{ secrets.BACKUP_PRINCIPAL_PASS || 'Principal@2026' }}
+          ATTENDTRAX_API_URL: ${{ secrets.ATTENDTRAX_API_URL }}
+          BACKUP_PRINCIPAL_USER: ${{ secrets.BACKUP_PRINCIPAL_USER }}
+          BACKUP_PRINCIPAL_PASS: ${{ secrets.BACKUP_PRINCIPAL_PASS }}
           BACKUP_DIR: 'backups'
         run: |
           python backend/scripts/daily_backup.py --out-dir backups

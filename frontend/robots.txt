@@ -1,0 +1,9 @@
+User-agent: *
+Disallow: /admin.html
+Disallow: /faculty.html
+Disallow: /student.html
+Disallow: /gatepass.html
+Disallow: /admin/
+Disallow: /auth/
+Disallow: /leaves/
+Disallow: /api/

@@ -3,6 +3,7 @@
 # database.py  –  Async SQLAlchemy Engine & Session Factory (Supabase PostgreSQL)
 # =============================================================================
 import os
+import ssl
 import sys
 from typing import AsyncGenerator
 from sqlalchemy import text
@@ -17,6 +18,14 @@ _engine = None
 _session_factory = None
 
 
+def _build_ssl_context():
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
 def get_engine():
     global _engine
     if _engine is None:
@@ -27,6 +36,10 @@ def get_engine():
                 "application_name": "AttendTrax-FastAPI",
             }
         }
+        # Enforce TLS/SSL for remote PostgreSQL / Supabase connections
+        is_local_pg = any(h in db_url for h in ("@localhost", "@127.0.0.1", "@postgres:"))
+        if "postgresql" in db_url and not is_local_pg:
+            connect_args["ssl"] = _build_ssl_context()
         # PostgreSQL / Supabase pool settings
         if ":6543" in db_url or "pooler.supabase.com" in db_url:
             connect_args["statement_cache_size"] = 0

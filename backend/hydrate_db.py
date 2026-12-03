@@ -5,6 +5,7 @@
 # =============================================================================
 import asyncio
 import os
+import secrets
 import sys
 
 # Ensure UTF-8 output on Windows
@@ -64,13 +65,18 @@ async def ensure_hydrated():
                 ld.is_active = False
 
             # 2. Institutional Super Admins & Executive Leadership (Chairman / CEO)
+            # Never store plaintext credentials in source: resolve from environment or generate random one-time bootstrap secrets.
+            def _bootstrap_hash(env_name: str) -> str:
+                raw_pwd = (os.getenv(env_name) or "").strip() or secrets.token_urlsafe(18)
+                return hash_password(raw_pwd)
+
             admin_hashes = {
-                "principal": hash_password("Principal@2026"),
-                "vp": hash_password("VP@2026"),
-                "admin": hash_password("AttendTrax@2026"),
-                "chairman": hash_password("Chairman@2026"),
-                "ceo": hash_password("CEO@2026"),
-                "hod": hash_password("Hod@2026"),
+                "principal": _bootstrap_hash("BOOTSTRAP_PRINCIPAL_PASSWORD"),
+                "vp": _bootstrap_hash("BOOTSTRAP_VP_PASSWORD"),
+                "admin": _bootstrap_hash("BOOTSTRAP_ADMIN_PASSWORD"),
+                "chairman": _bootstrap_hash("BOOTSTRAP_CHAIRMAN_PASSWORD"),
+                "ceo": _bootstrap_hash("BOOTSTRAP_CEO_PASSWORD"),
+                "hod": _bootstrap_hash("BOOTSTRAP_HOD_PASSWORD"),
             }
             super_admins = [
                 ("principal", "Dr. Devaraju (Principal)", admin_hashes["principal"], "SUPER_ADMIN"),

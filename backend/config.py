@@ -2,10 +2,20 @@
 # AttendTrax – FastAPI Backend
 # config.py  –  Settings loaded from environment variables / .env file
 # =============================================================================
+import hashlib
 import os
 import re
+import secrets
 from pydantic_settings import BaseSettings
 from functools import lru_cache
+
+_LEAKED_SECRET_SHA256S = {
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",  # ""
+    "1e67c9b6447eb818c3386f275d243b49710366c1a2887b690289f97e48f6e861",  # CHANGE_ME_IN_PRODUCTION
+    "79fbcc7fb289bc7fb68366155b339150e00b26157dbef8c38bb067dc2e89d11e",  # legacy default 1
+    "d6d6a64c26758096443043bc1097d7f9f26e95b71f668652651f3330aa901d63",  # legacy default 2
+}
+_EPHEMERAL_DEV_SECRET = secrets.token_hex(32)
 
 
 class Settings(BaseSettings):
@@ -13,9 +23,9 @@ class Settings(BaseSettings):
     DEBUG: bool = False
     ENVIRONMENT: str = "production"
 
-    # ── Hardcoded Admin Credentials ───────────────────────────────────────
+    # ── Institutional Master Admin Identifier (never hardcode hashes) ─────
     ADMIN_USERNAME: str = "admin"
-    ADMIN_PASSWORD_HASH: str = "$2b$12$7i3dcYcR4JezUB.A8tsJb.GwL2VyCJKLJ0McXZ44KiIUzUWd7n2zW"
+    ADMIN_PASSWORD_HASH: str = ""
     ADMIN_NAME: str = "System Administrator"
 
     # ── Database (PostgreSQL / Supabase) ──────────────────────────────────
@@ -23,12 +33,29 @@ class Settings(BaseSettings):
     REDIS_URL: str = ""
 
     # ── Auth ──────────────────────────────────────────────────────────────
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "b3a8c1f9d4e207b55f196a8473c2e10495f269a7c3e5d1b7a9f02c4e6813579b")
+    SECRET_KEY: str = ""
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480   # 8 hours (one school day)
 
     # ── CORS ──────────────────────────────────────────────────────────────
-    ALLOWED_ORIGINS: str = "http://localhost:5500,http://127.0.0.1:5500,http://localhost:3000,http://127.0.0.1:3000,https://attendtrax.vercel.app,https://attendtrax-frontend.vercel.app"
+    ALLOWED_ORIGINS: str = "https://attendtrax.vercel.app,https://attendtrax-frontend.vercel.app"
+
+    def get_secret_key(self) -> str:
+        """Return validated JWT signing key; reject leaked or missing secrets in production."""
+        key = (self.SECRET_KEY or os.getenv("SECRET_KEY", "")).strip()
+        key_hash = hashlib.sha256(key.encode("utf-8")).hexdigest() if key else ""
+        is_known_leaked = (
+            key in ("", "CHANGE_ME_IN_PRODUCTION")
+            or key_hash in _LEAKED_SECRET_SHA256S
+        )
+        if not key or is_known_leaked or len(key) < 32:
+            if self.ENVIRONMENT.strip().lower() in ("test", "testing", "dev", "development", "local"):
+                return _EPHEMERAL_DEV_SECRET
+            raise RuntimeError(
+                "SECRET_KEY is missing, too short (<32 chars), or matches a revoked/leaked key. "
+                "Set a strong random SECRET_KEY environment variable."
+            )
+        return key
 
     def get_database_url(self) -> str:
         """Return standardized async connection string for PostgreSQL / Supabase."""

@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import select, and_, or_, desc, case, func, insert, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from auth import hash_password, hash_passwords_bulk
+from auth import hash_password, hash_passwords_bulk, csv_safe, sanitize_text
 from database import get_db
 from dependencies import require_role
 from models import User, Faculty, Department, ClassRoom, Student, AttendanceSession, AttendanceRecord, Subject
@@ -167,6 +167,19 @@ def _resolve_hod_dept_code(current_user: dict) -> str:
     return ""
 
 
+def _reject_placement_hod_academic_write(current_user: dict) -> None:
+    """Prevent Placement HOD from creating, modifying, or deleting academic classes/students."""
+    user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    hod_dept = _resolve_hod_dept_code(current_user) if user_role == "DEPT_ADMIN" else ""
+    user_dept = str(current_user.get("department_code") or "").upper()
+    username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
+    if user_role == "DEPT_ADMIN" and (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Placement Department HOD cannot create, rename, or modify academic classes or student master records.",
+        )
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # CLASSES
 # ─────────────────────────────────────────────────────────────────────────────
@@ -234,12 +247,13 @@ async def add_class(
     current_user: dict = _admin_dep,
     db: AsyncSession = Depends(get_db)
 ):
+    _reject_placement_hod_academic_write(current_user)
     user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
     hod_dept = _resolve_hod_dept_code(current_user)
 
     # 1. Determine target department
     target_dept_code = ""
-    if user_role == "DEPT_ADMIN" and hod_dept != "PLACEMENT":
+    if user_role == "DEPT_ADMIN":
         target_dept_code = hod_dept
     else:
         if body.department_code and body.department_code.strip():
@@ -359,6 +373,7 @@ async def rename_class(
     current_user: dict = _admin_dep,
     db: AsyncSession = Depends(get_db)
 ):
+    _reject_placement_hod_academic_write(current_user)
     user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
     hod_dept = _resolve_hod_dept_code(current_user)
     clean_cid = class_id.strip().upper()
@@ -372,8 +387,8 @@ async def rename_class(
     row = res.first()
     if row:
         cls_obj, dept_obj = row
-        if user_role == "DEPT_ADMIN" and hod_dept != "PLACEMENT":
-            if dept_obj.code != hod_dept:
+        if user_role == "DEPT_ADMIN":
+            if _normalize_dept_code(dept_obj.code) != _normalize_dept_code(hod_dept):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=f"Access denied: HOD of {hod_dept} cannot rename classes belonging to {dept_obj.code}."
@@ -414,6 +429,7 @@ async def deactivate_class(
     current_user: dict = _admin_dep,
     db: AsyncSession = Depends(get_db)
 ):
+    _reject_placement_hod_academic_write(current_user)
     user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
     hod_dept = _resolve_hod_dept_code(current_user)
     clean_cid = class_id.strip().upper()
@@ -427,8 +443,8 @@ async def deactivate_class(
     row = res.first()
     if row:
         cls_obj, dept_obj = row
-        if user_role == "DEPT_ADMIN" and hod_dept != "PLACEMENT":
-            if dept_obj.code != hod_dept:
+        if user_role == "DEPT_ADMIN":
+            if _normalize_dept_code(dept_obj.code) != _normalize_dept_code(hod_dept):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=f"Access denied: HOD of {hod_dept} cannot delete classes belonging to {dept_obj.code}."
@@ -503,12 +519,19 @@ async def list_subjects_for_class(
     current_user: dict = _admin_dep,
     db: AsyncSession = Depends(get_db),
 ):
+    user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    hod_dept = _resolve_hod_dept_code(current_user) if user_role == "DEPT_ADMIN" else ""
     clean_cid = str(class_id or "").strip().upper()
+    if user_role == "DEPT_ADMIN" and hod_dept and hod_dept != "PLACEMENT":
+        if not await _hod_owns_class(db, clean_cid, hod_dept):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: class outside your department.")
     cls_stmt = select(ClassRoom).where(ClassRoom.class_code == clean_cid)
     cls_obj = (await db.execute(cls_stmt)).scalar_one_or_none()
 
     stmt = select(Subject, Department).join(Department, Subject.department_id == Department.id).where(Subject.is_active == True)
-    if cls_obj:
+    if user_role == "DEPT_ADMIN" and hod_dept == "PLACEMENT":
+        stmt = stmt.where(Department.code == "PLACEMENT")
+    elif cls_obj:
         stmt = stmt.where(Subject.department_id == cls_obj.department_id)
 
     rows = (await db.execute(stmt)).all()
@@ -539,21 +562,23 @@ async def add_subject(
     
     d_stmt = select(Department).where(Department.code == target_dept_code)
     dept_obj = (await db.execute(d_stmt)).scalar_one_or_none()
-    dept_id = dept_obj.id if dept_obj else 1
+    if not dept_obj:
+        raise HTTPException(status_code=400, detail=f"Department '{target_dept_code}' not found.")
+    dept_id = dept_obj.id
 
-    clean_code = body.subject_id.strip().upper()
-    stmt = select(Subject).where(Subject.subject_code == clean_code)
+    clean_code = sanitize_text(body.subject_id, max_len=50).upper()
+    clean_name = sanitize_text(body.subject_name, max_len=150)
+    stmt = select(Subject).where(and_(Subject.subject_code == clean_code, Subject.department_id == dept_id))
     existing = (await db.execute(stmt)).scalar_one_or_none()
     if existing:
-        existing.subject_name = body.subject_name.strip()
-        existing.department_id = dept_id
+        existing.subject_name = clean_name
         existing.semester = body.semester or existing.semester or 1
         existing.subject_type = (body.subject_type or existing.subject_type or "THEORY").upper()
         existing.is_active = True
     else:
         new_sub = Subject(
             subject_code=clean_code,
-            subject_name=body.subject_name.strip(),
+            subject_name=clean_name,
             department_id=dept_id,
             semester=body.semester or 1,
             subject_type=(body.subject_type or "THEORY").upper(),
@@ -561,22 +586,34 @@ async def add_subject(
         )
         db.add(new_sub)
     await db.commit()
-    return {"message": f"Subject '{body.subject_name}' added for department '{target_dept_code}'."}
+    return {"message": f"Subject '{clean_name}' added for department '{target_dept_code}'."}
 
 
 @router.delete("/subjects/{subject_id}")
 async def delete_subject(
     subject_id: str,
-    _=_admin_dep,
+    current_user: dict = _admin_dep,
     db: AsyncSession = Depends(get_db),
 ):
+    user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    hod_dept = _resolve_hod_dept_code(current_user) if user_role == "DEPT_ADMIN" else ""
     clean_code = subject_id.strip().upper()
-    stmt = select(Subject).where(Subject.subject_code == clean_code)
-    existing = (await db.execute(stmt)).scalar_one_or_none()
-    if existing:
+
+    stmt = select(Subject, Department.code).join(Department, Subject.department_id == Department.id).where(Subject.subject_code == clean_code)
+    if user_role == "DEPT_ADMIN" and hod_dept:
+        stmt = stmt.where(Department.code == hod_dept)
+    rows = (await db.execute(stmt)).all()
+    if not rows:
+        # Check if exists in another department to return 403 rather than silent success
+        if user_role == "DEPT_ADMIN" and hod_dept:
+            other = (await db.execute(select(Subject.id).where(Subject.subject_code == clean_code))).first()
+            if other:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: subject belongs to another department.")
+    for existing, _ in rows:
         existing.is_active = False
         if hasattr(existing, "status"):
             existing.status = "INACTIVE"
+    if rows:
         await db.commit()
     return {"message": "Subject deactivated."}
 
@@ -694,10 +731,15 @@ async def list_all_students(
 @router.get("/classes/{class_id}/students")
 async def list_students(
     class_id: str,
-    _=_admin_read_dep,
+    current_user: dict = _admin_read_dep,
     db: AsyncSession = Depends(get_db)
 ):
+    user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    hod_dept = _resolve_hod_dept_code(current_user) if user_role == "DEPT_ADMIN" else ""
     clean_cid = class_id.strip().upper()
+    if user_role == "DEPT_ADMIN" and hod_dept and hod_dept != "PLACEMENT":
+        if not await _hod_owns_class(db, clean_cid, hod_dept):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: class outside your department.")
     stmt = (
         select(Student)
         .join(ClassRoom, Student.class_id == ClassRoom.id)
@@ -735,13 +777,14 @@ async def add_student(
     current_user: dict = _admin_dep,
     db: AsyncSession = Depends(get_db)
 ):
+    _reject_placement_hod_academic_write(current_user)
     user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
     hod_dept = _resolve_hod_dept_code(current_user)
     clean_cid = body.class_id.strip().upper()
 
     # Sandboxing: HOD cannot add student to a class of another department
-    if user_role == "DEPT_ADMIN" and hod_dept != "PLACEMENT":
-        if not clean_cid.startswith(hod_dept):
+    if user_role == "DEPT_ADMIN":
+        if not await _hod_owns_class(db, clean_cid, hod_dept):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Access denied: HOD of {hod_dept} cannot add students to class {clean_cid}."
@@ -861,11 +904,22 @@ async def update_student(
     current_user: dict = _admin_dep,
     db: AsyncSession = Depends(get_db)
 ):
+    _reject_placement_hod_academic_write(current_user)
+    user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    hod_dept = _resolve_hod_dept_code(current_user) if user_role == "DEPT_ADMIN" else ""
     clean_rn = reg_no.strip()
-    stmt = select(Student).where(Student.reg_no == clean_rn)
-    st_obj = (await db.execute(stmt)).scalar_one_or_none()
-    if not st_obj:
+    stmt = select(Student, Department.code).outerjoin(Department, Student.department_id == Department.id).where(Student.reg_no == clean_rn)
+    row = (await db.execute(stmt)).first()
+    if not row:
         raise HTTPException(status_code=404, detail=f"Student '{clean_rn}' not found.")
+    st_obj, stu_dept_code = row
+
+    if user_role == "DEPT_ADMIN" and hod_dept:
+        if _normalize_dept_code(stu_dept_code or "") != _normalize_dept_code(hod_dept):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: cannot modify student outside your department.")
+        if body.class_id is not None and body.class_id.strip():
+            if not await _hod_owns_class(db, body.class_id.strip().upper(), hod_dept):
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: cannot transfer student to another department.")
 
     if body.name is not None and body.name.strip():
         st_obj.name = body.name.strip()
@@ -906,13 +960,20 @@ async def update_student(
 @router.delete("/students/{reg_no}")
 async def deactivate_student(
     reg_no: str,
-    _=_admin_dep,
+    current_user: dict = _admin_dep,
     db: AsyncSession = Depends(get_db)
 ):
+    _reject_placement_hod_academic_write(current_user)
+    user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    hod_dept = _resolve_hod_dept_code(current_user) if user_role == "DEPT_ADMIN" else ""
     clean_rn = reg_no.strip()
-    stmt = select(Student).where(Student.reg_no == clean_rn)
-    s_obj = (await db.execute(stmt)).scalar_one_or_none()
-    if s_obj:
+    stmt = select(Student, Department.code).outerjoin(Department, Student.department_id == Department.id).where(Student.reg_no == clean_rn)
+    row = (await db.execute(stmt)).first()
+    if row:
+        s_obj, stu_dept_code = row
+        if user_role == "DEPT_ADMIN" and hod_dept:
+            if _normalize_dept_code(stu_dept_code or "") != _normalize_dept_code(hod_dept):
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: cannot deactivate student outside your department.")
         s_obj.status = "INACTIVE"
         await db.commit()
     return {"message": "Student deactivated."}
@@ -939,6 +1000,13 @@ async def update_student_placement_willingness(
     user_dept = str(current_user.get("department_code") or "").upper()
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
+
+    if user_role == "DEPT_ADMIN" and not is_placement:
+        if not await _hod_owns_class(db, class_id, hod_dept):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: cannot export attendance matrix outside your department.",
+            )
     is_super = user_role in ("ADMIN", "SUPER_ADMIN")
 
     if not (is_placement or is_super):
@@ -979,6 +1047,13 @@ async def bulk_update_placement_willingness(
     user_dept = str(current_user.get("department_code") or "").upper()
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
+
+    if user_role == "DEPT_ADMIN" and not is_placement:
+        if not await _hod_owns_class(db, class_id, hod_dept):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: cannot export attendance matrix outside your department.",
+            )
     is_super = user_role in ("ADMIN", "SUPER_ADMIN")
 
     if not (is_placement or is_super):
@@ -1188,11 +1263,19 @@ async def delete_user(
     u_res = await db.execute(u_stmt)
     row = u_res.first()
 
-    if user_role == "DEPT_ADMIN" and hod_dept:
-        if row and row.dept_code and row.dept_code != hod_dept:
+    if user_role == "DEPT_ADMIN":
+        if not row or not row.User:
+            raise HTTPException(status_code=404, detail="User not found.")
+        target_role = str(row.User.role or "").upper()
+        if target_role in ("SUPER_ADMIN", "ADMIN", "DEPT_ADMIN", "CHAIRMAN", "CEO", "WARDEN"):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Access denied. HOD {hod_dept} cannot delete faculty belonging to {row.dept_code} department."
+                detail="Access denied: Department HODs cannot deactivate administrative or peer accounts.",
+            )
+        if not hod_dept or not row.dept_code or _normalize_dept_code(row.dept_code) != _normalize_dept_code(hod_dept):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: cannot deactivate users outside your department.",
             )
 
     if row and row.User:
@@ -1399,6 +1482,13 @@ async def get_analytics(
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
 
+    if user_role == "DEPT_ADMIN" and not is_placement:
+        if not await _hod_owns_class(db, class_id, hod_dept):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: cannot export attendance matrix outside your department.",
+            )
+
     # ═════════════════════════════════════════════════════════════════════════
     # STRICT SANDBOX: Placement HOD views placement_attendance table (filterable by dept)
     # ═════════════════════════════════════════════════════════════════════════
@@ -1436,6 +1526,13 @@ async def class_report(
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
 
+    if user_role == "DEPT_ADMIN" and not is_placement:
+        if not await _hod_owns_class(db, class_id, hod_dept):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: cannot export attendance matrix outside your department.",
+            )
+
     if is_placement:
         return await get_placement_class_attendance_report(db, class_id)
 
@@ -1462,6 +1559,13 @@ async def class_matrix_report(
     user_dept = str(current_user.get("department_code") or "").upper()
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
+
+    if user_role == "DEPT_ADMIN" and not is_placement:
+        if not await _hod_owns_class(db, class_id, hod_dept):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: cannot export attendance matrix outside your department.",
+            )
 
     if is_placement:
         return await get_placement_class_matrix(db, class_id, month, year)
@@ -1615,6 +1719,13 @@ async def get_attendance_overview(
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
 
+    if user_role == "DEPT_ADMIN" and not is_placement:
+        if not await _hod_owns_class(db, class_id, hod_dept):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: cannot export attendance matrix outside your department.",
+            )
+
     if is_placement:
         return await get_placement_attendance_overview(db, date)
 
@@ -1659,6 +1770,13 @@ async def get_daily_status_students_api(
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
 
+    if user_role == "DEPT_ADMIN" and not is_placement:
+        if not await _hod_owns_class(db, class_id, hod_dept):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: cannot export attendance matrix outside your department.",
+            )
+
     dept_filter = department_code
     if is_placement:
         dept_filter = "PLACEMENT"
@@ -1685,6 +1803,13 @@ async def export_daily_status_students_csv(
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
 
+    if user_role == "DEPT_ADMIN" and not is_placement:
+        if not await _hod_owns_class(db, class_id, hod_dept):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: cannot export attendance matrix outside your department.",
+            )
+
     dept_filter = department_code
     if is_placement:
         dept_filter = "PLACEMENT"
@@ -1706,15 +1831,15 @@ async def export_daily_status_students_csv(
     for idx, s in enumerate(students, 1):
         writer.writerow([
             idx,
-            s.get("reg_no", ""),
-            s.get("name", ""),
-            s.get("class_name", s.get("class_code", "")),
-            s.get("department", ""),
-            s.get("hour", ""),
-            s.get("subject_name", s.get("subject_code", "")),
-            s.get("faculty_name", ""),
-            s.get("status", ""),
-            s.get("date", d_str),
+            csv_safe(s.get("reg_no", "")),
+            csv_safe(s.get("name", "")),
+            csv_safe(s.get("class_name", s.get("class_code", ""))),
+            csv_safe(s.get("department", "")),
+            csv_safe(s.get("hour", "")),
+            csv_safe(s.get("subject_name", s.get("subject_code", ""))),
+            csv_safe(s.get("faculty_name", "")),
+            csv_safe(s.get("status", "")),
+            csv_safe(s.get("date", d_str)),
         ])
 
     csv_bytes = output.getvalue().encode("utf-8")
@@ -1761,24 +1886,25 @@ async def get_daily_attendance(
     hod_dept = _resolve_hod_dept_code(current_user) if user_role == "DEPT_ADMIN" else ""
     user_dept = str(current_user.get("department_code") or "").upper()
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
-    is_placement = (
-        hod_dept == "PLACEMENT"
-        or user_dept == "PLACEMENT"
-        or "placement" in username
-        or subject_id == "PLACEMENT"
+    is_placement_caller = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
+    is_placement_slot = (
+        subject_id == "PLACEMENT"
         or str(subject_id or "").upper().startswith("TPC")
         or str(subject_id or "").upper().startswith("PLC")
         or str(hour or "").upper() in ("TRAINING_CLASSES", "TECHNICAL_ASSESSMENT", "LEETCODE_HACKERRANK", "MOCK_INTERVIEW", "GD_SESSION", "PLACEMENT_MEETS", "FULL_DAY", "FORENOON", "AFTERNOON")
     )
-    if is_placement:
-        return await get_sql_placement_daily_attendance_for_edit(db, class_id, date, hour, subject_id)
 
-    if user_role == "DEPT_ADMIN":
-        if hod_dept and hod_dept != "PLACEMENT" and not await _hod_owns_class(db, class_id, hod_dept):
+    if user_role == "DEPT_ADMIN" and not is_placement_caller:
+        if not await _hod_owns_class(db, class_id, hod_dept):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Access denied: HOD of {hod_dept} cannot view daily attendance for {class_id} (outside your department)."
             )
+        return await get_sql_daily_attendance_for_edit(db, class_id, date, hour, subject_id)
+
+    if is_placement_caller or (user_role in ("SUPER_ADMIN", "ADMIN") and is_placement_slot):
+        return await get_sql_placement_daily_attendance_for_edit(db, class_id, date, hour, subject_id)
+
     return await get_sql_daily_attendance_for_edit(db, class_id, date, hour, subject_id)
 
 
@@ -1793,11 +1919,9 @@ async def modify_daily_attendance(
     hod_dept = _resolve_hod_dept_code(current_user) if user_role == "DEPT_ADMIN" else ""
     user_dept = str(current_user.get("department_code") or "").upper()
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
-    is_placement = (
-        hod_dept == "PLACEMENT"
-        or user_dept == "PLACEMENT"
-        or "placement" in username
-        or body.subject_id == "PLACEMENT"
+    is_placement_caller = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
+    is_placement_slot = (
+        body.subject_id == "PLACEMENT"
         or str(body.subject_id or "").upper().startswith("TPC")
         or str(body.subject_id or "").upper().startswith("PLC")
         or str(body.hour or "").upper() in ("TRAINING_CLASSES", "TECHNICAL_ASSESSMENT", "LEETCODE_HACKERRANK", "MOCK_INTERVIEW", "GD_SESSION", "PLACEMENT_MEETS", "FULL_DAY", "FORENOON", "AFTERNOON")
@@ -1808,7 +1932,23 @@ async def modify_daily_attendance(
     _DEPT_ANALYTICS_CACHE.clear()
     cache.clear()
 
-    if is_placement:
+    if user_role == "DEPT_ADMIN" and not is_placement_caller:
+        if not await _hod_owns_class(db, body.class_id, hod_dept):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access denied: HOD of {hod_dept} cannot modify attendance for {body.class_id} (outside your department)."
+            )
+        return await update_sql_daily_attendance(
+            db=db,
+            class_id=body.class_id,
+            date_str=body.date,
+            hour=body.hour,
+            subject_id=body.subject_id,
+            admin_id=admin_id,
+            attendance_map=att_map
+        )
+
+    if is_placement_caller or (user_role in ("SUPER_ADMIN", "ADMIN") and is_placement_slot):
         return await update_sql_placement_daily_attendance(
             db=db,
             class_id=body.class_id,
@@ -1818,12 +1958,6 @@ async def modify_daily_attendance(
             attendance_map=att_map
         )
 
-    if user_role == "DEPT_ADMIN":
-        if hod_dept and hod_dept != "PLACEMENT" and not await _hod_owns_class(db, body.class_id, hod_dept):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Access denied: HOD of {hod_dept} cannot modify attendance for {body.class_id} (outside your department)."
-            )
     return await update_sql_daily_attendance(
         db=db,
         class_id=body.class_id,
@@ -2280,10 +2414,15 @@ async def download_attendance_register_template(
     class_id: str = "CSE29A",
     month: int = 7,
     year: int = 2026,
-    _=_admin_dep,
+    current_user: dict = _admin_dep,
     db: AsyncSession = Depends(get_db)
 ):
     clean_cid = str(class_id or "").strip().upper()
+    user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    hod_dept = _resolve_hod_dept_code(current_user) if user_role == "DEPT_ADMIN" else ""
+    if user_role == "DEPT_ADMIN" and hod_dept and hod_dept != "PLACEMENT":
+        if not await _hod_owns_class(db, clean_cid, hod_dept):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: class outside your department.")
     cls_stmt = select(ClassRoom).where(ClassRoom.class_code == clean_cid)
     cls_obj = (await db.execute(cls_stmt)).scalars().first()
     c_name = cls_obj.class_name if cls_obj else clean_cid
@@ -2325,7 +2464,7 @@ async def download_attendance_register_template(
                 p_count += 1
 
         pct_str = "100.0%" if p_count > 0 else "0.0%"
-        rows.append([rn, sname] + day_vals + [str(p_count), "0", "0", pct_str])
+        rows.append([csv_safe(rn), csv_safe(sname)] + day_vals + [str(p_count), "0", "0", pct_str])
 
     rows.append([""] * total_cols)
     r_pres = ["", "Total Present"] + [str(len(students)) if datetime.strptime(d_str, "%d-%m-%Y").weekday() != 6 else "0" for d_str in date_cols] + ["", "", "", ""]
@@ -2365,6 +2504,13 @@ async def export_class_attendance_matrix_csv(
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
 
+    if user_role == "DEPT_ADMIN" and not is_placement:
+        if not await _hod_owns_class(db, class_id, hod_dept):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: cannot export attendance matrix outside your department.",
+            )
+
     if is_placement:
         matrix_data = await get_placement_class_matrix(db, class_id, month, year)
     else:
@@ -2403,8 +2549,8 @@ async def export_class_attendance_matrix_csv(
                 daily_od[d] += 1
 
         rows.append([
-            r["reg_no"],
-            r["name"],
+            csv_safe(r["reg_no"]),
+            csv_safe(r["name"]),
         ] + day_vals + [
             str(r.get("total_present", 0)),
             str(r.get("total_absent", 0)),
@@ -2440,7 +2586,7 @@ async def export_class_attendance_matrix_csv(
 # DOWNLOAD STUDENT BULK IMPORT TEMPLATE (.xlsx)
 # ─────────────────────────────────────────────────────────────────────────────
 @router.get("/template/students")
-async def download_student_template():
+async def download_student_template(current_user: dict = _admin_read_dep):
     """
     Generate and serve standard Excel (.xlsx) onboarding template with data validation dropdowns:
     - Columns: Register No, Roll No, Student Name, Gender, Scholar Type, Class ID, Hostel Room, Placement Standing, Username, Password.
@@ -2546,6 +2692,7 @@ async def import_students(
     """
     import openpyxl
 
+    _reject_placement_hod_academic_write(current_user)
     user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
     hod_dept = _resolve_hod_dept_code(current_user)
 
@@ -2627,8 +2774,8 @@ async def import_students(
             continue
 
         # Sandboxing check for Academic HODs
-        if user_role == "DEPT_ADMIN" and hod_dept != "PLACEMENT":
-            if not target_class_id.startswith(hod_dept):
+        if user_role == "DEPT_ADMIN":
+            if not _matches_dept(target_class_id, hod_dept):
                 errors.append(f"Row {row_num} ({reg_no}): Class '{target_class_id}' does not belong to your department ({hod_dept}).")
                 continue
 
@@ -2774,7 +2921,7 @@ async def import_students(
     # Batch insert new students if any
     if parsed_new_rows:
         passwords_list = [p["password"] for p in parsed_new_rows]
-        hashes = hash_passwords_bulk(passwords_list, rounds=8)
+        hashes = hash_passwords_bulk(passwords_list, rounds=10)
 
         user_dicts = []
         for item, pwd_hash in zip(parsed_new_rows, hashes):
@@ -2830,7 +2977,7 @@ async def import_students(
 # ─────────────────────────────────────────────────────────────────────────────
 
 @router.get("/template/classes")
-async def download_classes_template(format: str = "xlsx"):
+async def download_classes_template(format: str = "xlsx", current_user: dict = _admin_read_dep):
     """
     Generate and serve standard Class onboarding template (.xlsx or .csv):
     Required: ClassID, ClassName, Department
@@ -2906,6 +3053,10 @@ async def import_classes(
     """
     import openpyxl
 
+    _reject_placement_hod_academic_write(current_user)
+    user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    hod_dept = _resolve_hod_dept_code(current_user)
+
     fname = (file.filename or "").lower()
     if not (fname.endswith(".xlsx") or fname.endswith(".csv")):
         raise HTTPException(status_code=400, detail="Only .xlsx and .csv files are supported.")
@@ -2970,7 +3121,21 @@ async def import_classes(
         sem   = str(row[sem_col]).strip() if sem_col != -1 and sem_col < len(row) and row[sem_col] is not None else "1"
         incharge_raw = str(row[incharge_col]).strip().lower() if incharge_col != -1 and incharge_col < len(row) and row[incharge_col] is not None else ""
 
-        dept_obj = dept_map.get(_normalize_dept_code(dcode)) or default_dept
+        norm_dcode = _normalize_dept_code(dcode) if dcode else hod_dept
+        if user_role == "DEPT_ADMIN" and hod_dept:
+            if norm_dcode and norm_dcode != _normalize_dept_code(hod_dept):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Row {row_num}: HOD of {hod_dept} cannot import classes for '{dcode}' department.",
+                )
+            norm_dcode = _normalize_dept_code(hod_dept)
+            if cid in existing_classes and existing_classes[cid].department_id != (dept_map.get(norm_dcode).id if dept_map.get(norm_dcode) else None):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Row {row_num}: Class '{cid}' belongs to another department.",
+                )
+
+        dept_obj = dept_map.get(norm_dcode) or default_dept
         incharge_faculty_id = fac_map.get(incharge_raw) if incharge_raw else None
         year_int = int(year) if year.isdigit() else 1
         sem_int = int(sem) if sem.isdigit() else 1
@@ -3011,7 +3176,7 @@ async def import_classes(
 
 
 @router.get("/template/faculty")
-async def download_faculty_template(format: str = "xlsx"):
+async def download_faculty_template(format: str = "xlsx", current_user: dict = _admin_read_dep):
     """
     Generate and serve standard Faculty onboarding template (.xlsx or .csv):
     Required: FacultyID, Name, Username, Password
@@ -3165,7 +3330,13 @@ async def import_faculty(
         existing_usernames.add(username.lower())
         existing_fac_codes.add(faculty_id.lower())
 
-        row_dept = dept_map.get(_normalize_dept_code(dept_str)) or default_dept
+        norm_row_dept = _normalize_dept_code(dept_str) if dept_str else hod_dept
+        if user_role == "DEPT_ADMIN" and hod_dept:
+            if norm_row_dept and norm_row_dept != _normalize_dept_code(hod_dept):
+                errors.append(f"Row {row_num}: HOD of {hod_dept} cannot onboard faculty for '{dept_str}' department.")
+                continue
+            norm_row_dept = _normalize_dept_code(hod_dept)
+        row_dept = dept_map.get(norm_row_dept) or default_dept
 
         parsed_rows.append({
             "faculty_id": faculty_id,
@@ -3190,7 +3361,7 @@ async def import_faculty(
             "total": skipped,
         }
 
-    hashes = hash_passwords_bulk([p["password"] for p in parsed_rows], rounds=8)
+    hashes = hash_passwords_bulk([p["password"] for p in parsed_rows], rounds=10)
     user_dicts = []
     for item, pwd_hash in zip(parsed_rows, hashes):
         user_dicts.append({
@@ -3233,6 +3404,7 @@ async def import_faculty(
 @router.get("/template/subjects")
 async def download_subjects_template(
     format: str = "xlsx",
+    current_user: dict = _admin_read_dep,
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -3312,6 +3484,12 @@ async def import_subjects(
     """
     import openpyxl
 
+    user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    hod_dept = _resolve_hod_dept_code(current_user) if user_role == "DEPT_ADMIN" else ""
+    hod_dept_id = None
+    if user_role == "DEPT_ADMIN" and hod_dept:
+        hod_dept_id = (await db.execute(select(Department.id).where(Department.code == _normalize_dept_code(hod_dept)))).scalar_one_or_none()
+
     fname = (file.filename or "").lower()
     if not (fname.endswith(".xlsx") or fname.endswith(".csv")):
         raise HTTPException(status_code=400, detail="Only .xlsx and .csv files are supported.")
@@ -3358,7 +3536,7 @@ async def import_subjects(
         if uname: fac_map[str(uname).strip().lower()] = fid
 
     stmt_subs = select(Subject)
-    existing_subs = {s.subject_code.upper(): s for s in (await db.execute(stmt_subs)).scalars().all()}
+    existing_subs = {(s.subject_code.upper(), s.department_id): s for s in (await db.execute(stmt_subs)).scalars().all()}
 
     subjects_to_add = []
     allocations_to_add = []
@@ -3383,10 +3561,15 @@ async def import_subjects(
             errors.append(f"Row {row_num}: Class '{class_code}' does not exist.")
             continue
 
-        sub_obj = existing_subs.get(subject_id)
+        if user_role == "DEPT_ADMIN" and hod_dept and hod_dept != "PLACEMENT":
+            if not hod_dept_id or cls_obj.department_id != hod_dept_id:
+                errors.append(f"Row {row_num}: Class '{class_code}' is outside your department ({hod_dept}).")
+                continue
+
+        target_sub_dept_id = hod_dept_id if (user_role == "DEPT_ADMIN" and hod_dept == "PLACEMENT" and hod_dept_id) else cls_obj.department_id
+        sub_obj = existing_subs.get((subject_id, target_sub_dept_id))
         if sub_obj:
             sub_obj.subject_name = subject_name
-            sub_obj.department_id = cls_obj.department_id
             sub_obj.semester = cls_obj.semester or 1
             sub_obj.is_active = True
             skipped += 1
@@ -3394,13 +3577,13 @@ async def import_subjects(
             sub_obj = Subject(
                 subject_code=subject_id,
                 subject_name=subject_name,
-                department_id=cls_obj.department_id,
+                department_id=target_sub_dept_id,
                 semester=cls_obj.semester or 1,
                 subject_type="THEORY",
                 is_active=True
             )
             db.add(sub_obj)
-            existing_subs[subject_id] = sub_obj
+            existing_subs[(subject_id, target_sub_dept_id)] = sub_obj
             subjects_to_add.append(sub_obj)
 
         if faculty_id:

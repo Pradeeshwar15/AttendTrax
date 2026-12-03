@@ -32,8 +32,8 @@ from pathlib import Path
 
 
 DEFAULT_API_URL = os.environ.get("ATTENDTRAX_API_URL", "https://attendtrax-api.onrender.com")
-DEFAULT_USERNAME = os.environ.get("BACKUP_PRINCIPAL_USER", "principal")
-DEFAULT_PASSWORD = os.environ.get("BACKUP_PRINCIPAL_PASS", "Principal@2026")
+DEFAULT_USERNAME = os.environ.get("BACKUP_PRINCIPAL_USER", "")
+DEFAULT_PASSWORD = os.environ.get("BACKUP_PRINCIPAL_PASS", "")
 DEFAULT_BACKUP_DIR = os.environ.get("BACKUP_DIR", "backups")
 
 

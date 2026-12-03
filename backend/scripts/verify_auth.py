@@ -14,29 +14,22 @@ SUPABASE_URL = get_settings().DATABASE_URL
 if not SUPABASE_URL:
     raise RuntimeError("DATABASE_URL is not configured in .env")
 
-TEST_CREDENTIALS = [
-    ("admin", "AttendTrax@2026"),
-    ("principal", "Principal@2026"),
-    ("viceprincipal", "VP@2026"),
-    ("hod.cse", "Hod@2026"),
-    ("hod.it", "Hod@2026"),
-    ("hod.aids", "Hod@2026"),
-    ("hod.ece", "Hod@2026"),
-    ("hod.mech", "Hod@2026"),
-    ("hod.eee", "Hod@2026"),
-    ("hod.cyber", "Hod@2026"),
-    ("hod.aiml", "Hod@2026"),
-    ("hod.sh", "Hod@2026"),
-    ("hod.placement", "Hod@2026"),
-]
+def _load_credentials() -> list[tuple[str, str]]:
+    """Read verification credentials from VERIFY_USER / VERIFY_PASSWORD env vars."""
+    u = os.getenv("VERIFY_USER", "").strip()
+    p = os.getenv("VERIFY_PASSWORD", "").strip()
+    if not u or not p:
+        raise RuntimeError("Set VERIFY_USER and VERIFY_PASSWORD in environment before running verify_auth.py.")
+    return [(u, p)]
 
 async def verify_auth():
+    creds = _load_credentials()
     conn = await asyncpg.connect(SUPABASE_URL)
     print("=" * 70)
-    print(">>> VERIFYING AUTHENTICATION AGAINST LIVE SUPABASE (SINGAPORE) <<<")
+    print(">>> VERIFYING AUTHENTICATION AGAINST SUPABASE <<<")
     print("=" * 70)
     all_ok = True
-    for uname, raw_pwd in TEST_CREDENTIALS:
+    for uname, raw_pwd in creds:
         row = await conn.fetchrow("SELECT username, password_hash, role, full_name FROM users WHERE username = $1", uname)
         if not row:
             print(f"  ❌ {uname:<16}: USER NOT FOUND")

@@ -24,6 +24,7 @@ from models import (
     Department, User, ClassRoom, Student, Faculty, Subject,
     FacultyAllocation, AttendanceSession, AttendanceRecord, PlacementAttendance
 )
+import secrets
 from auth import hash_password
 
 STUDENT_FIRST_NAMES = [
@@ -145,7 +146,7 @@ async def generate_auto_data(dry_run: bool = False, days_of_attendance: int = 5)
             ("placement.staff", "Mr. Krishnamoorthy", "PLACEMENT", "FAC_PLC01", "Head - Training & Placement"),
         ]
         faculty_user_map = {}
-        default_pwd = hash_password("Faculty@2026")
+        default_pwd = hash_password(os.getenv("SEED_FACULTY_PASSWORD") or secrets.token_urlsafe(14))
         for uname, fname, dept_code, fac_code, desig in sample_faculty:
             dept_id = dept_map.get(dept_code)
             stmt_u = select(User).where(User.username == uname)
@@ -182,7 +183,7 @@ async def generate_auto_data(dry_run: bool = False, days_of_attendance: int = 5)
         total_records_created = 0
         total_placement_created = 0
 
-        std_pwd = hash_password("Student@2026")
+        std_pwd = hash_password(os.getenv("SEED_STUDENT_PASSWORD") or secrets.token_urlsafe(14))
 
         for cinfo in SAMPLE_CLASSES:
             cls = class_obj_map[cinfo["code"]]

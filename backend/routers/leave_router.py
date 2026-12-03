@@ -6,11 +6,12 @@ import uuid
 import secrets
 from datetime import datetime, date
 from typing import List, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select, and_, or_, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from auth import get_trusted_client_ip, sanitize_text
 from database import get_db
 from dependencies import require_role
 from models import (
@@ -26,32 +27,32 @@ router = APIRouter(prefix="/leaves", tags=["Leaves & Permissions"])
 # ─────────────────────────────────────────────────────────────────────────────
 
 class FacultyLeaveApplyRequest(BaseModel):
-    leave_category: str = "CASUAL"          # CASUAL, MEDICAL, ON_DUTY, PERMISSION, EARNED
-    session_scope: str = "FULL_DAY"         # FULL_DAY, FN_HALF_DAY, AN_HALF_DAY, SPECIFIC_HOURS
+    leave_category: str = Field(default="CASUAL", max_length=30)
+    session_scope: str = Field(default="FULL_DAY", max_length=30)
     start_date: date
     end_date: date
-    specific_time_window: Optional[str] = None # e.g. "09:00-10:30"
-    reason: str
-    attachment_url: Optional[str] = None
+    specific_time_window: Optional[str] = Field(default=None, max_length=50)
+    reason: str = Field(..., min_length=2, max_length=1000)
+    attachment_url: Optional[str] = Field(default=None, max_length=500)
 
 
 class ReviewLeaveRequest(BaseModel):
-    action: str                             # "APPROVE" or "REJECT"
-    remarks: Optional[str] = ""
+    action: str = Field(..., max_length=20)
+    remarks: Optional[str] = Field(default="", max_length=500)
 
 
 class StudentLeaveApplyRequest(BaseModel):
-    leave_type: str = "CASUAL"              # CASUAL, MEDICAL, ON_DUTY, GATE_PASS
+    leave_type: str = Field(default="CASUAL", max_length=30)
     start_date: date
     end_date: date
-    reason: str
-    attachment_url: Optional[str] = None
+    reason: str = Field(..., min_length=2, max_length=1000)
+    attachment_url: Optional[str] = Field(default=None, max_length=500)
 
 
 class GateVerificationRequest(BaseModel):
-    pass_token: str
-    action: str                             # "EXIT" or "RETURN"
-    security_officer_name: Optional[str] = "Main Gate Security"
+    pass_token: str = Field(..., min_length=4, max_length=128)
+    action: str = Field(..., max_length=20)
+    security_officer_name: Optional[str] = Field(default="Main Gate Security", max_length=100)
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -322,19 +323,29 @@ async def hod_review_faculty_leave(
     if not leave:
         raise HTTPException(status_code=404, detail="Faculty leave ticket not found.")
 
+    role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    if role == "DEPT_ADMIN":
+        int_did = await _resolve_int_dept_id(db, current_user)
+        if not int_did or leave.department_id != int_did:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: cannot review faculty leave outside your department.",
+            )
+
     act = body.action.upper()
+    clean_remarks = sanitize_text(body.remarks, max_len=500)
     int_user_id = await _resolve_int_user_id(db, current_user)
 
     if act == "APPROVE":
         leave.hod_status = "APPROVED"
-        leave.hod_remarks = body.remarks or "Recommended by HOD"
+        leave.hod_remarks = clean_remarks or "Recommended by HOD"
         leave.hod_action_at = datetime.utcnow()
         leave.hod_user_id = int_user_id
         leave.final_status = "HOD_APPROVED"
         msg = "Faculty leave recommended by HOD. Routed to Principal for final approval."
     else:
         leave.hod_status = "REJECTED"
-        leave.hod_remarks = body.remarks or "Rejected by HOD"
+        leave.hod_remarks = clean_remarks or "Rejected by HOD"
         leave.hod_action_at = datetime.utcnow()
         leave.hod_user_id = int_user_id
         leave.final_status = "REJECTED"
@@ -343,7 +354,7 @@ async def hod_review_faculty_leave(
     # Audit Logging
     audit = AuditLog(
         user_id=int_user_id,
-        ip_address=request.client.host if request and request.client else "127.0.0.1",
+        ip_address=get_trusted_client_ip(request),
         action=f"FACULTY_LEAVE_HOD_{act}",
         target_entity="FacultyLeave",
         target_id=leave.id,
@@ -534,7 +545,7 @@ async def get_faculty_leave_sanction_docket(
         raise HTTPException(status_code=403, detail="Unauthorized to access this sanction docket.")
     elif role == "DEPT_ADMIN":
         int_did = await _resolve_int_dept_id(db, current_user)
-        if int_did and r.department_id != int_did:
+        if not int_did or r.department_id != int_did:
             raise HTTPException(status_code=403, detail="Unauthorized to access sanction dockets outside your department.")
 
     total_days = (r.end_date - r.start_date).days + 1 if (r.start_date and r.end_date) else 1
@@ -642,9 +653,14 @@ async def get_faculty_active_on_date(
 
     dept_filter = department_code
     if user_role == "DEPT_ADMIN":
-        dept_filter = username.replace("hod.", "").upper() if username.startswith("hod.") else "CSE"
-
-    if dept_filter and dept_filter.upper() != "ALL":
+        int_did = await _resolve_int_dept_id(db, current_user)
+        if int_did:
+            stmt = stmt.where(FacultyLeave.department_id == int_did)
+        elif username.startswith("hod."):
+            dept_filter = username.replace("hod.", "").upper()
+        else:
+            return []
+    elif dept_filter and dept_filter.upper() != "ALL":
         stmt = stmt.where(Department.code == dept_filter.upper())
 
     stmt = stmt.order_by(Department.code, User.full_name)
@@ -989,12 +1005,22 @@ async def hod_review_student_leave(
     if not leave:
         raise HTTPException(status_code=404, detail="Student leave ticket not found.")
 
+    role = (current_user.get("role") or current_user.get("Role") or "").upper()
+    if role == "DEPT_ADMIN":
+        int_did = await _resolve_int_dept_id(db, current_user)
+        if not int_did or leave.department_id != int_did:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied: cannot review student leave outside your department.",
+            )
+
     act = body.action.upper()
+    clean_remarks = sanitize_text(body.remarks, max_len=500)
     int_user_id = await _resolve_int_user_id(db, current_user)
 
     if act == "APPROVE":
         leave.hod_status = "APPROVED"
-        leave.hod_remarks = body.remarks or "Approved by HOD"
+        leave.hod_remarks = clean_remarks or "Approved by HOD"
         leave.hod_action_at = datetime.utcnow()
         leave.hod_user_id = int_user_id
 
@@ -1006,7 +1032,7 @@ async def hod_review_student_leave(
             msg = "Day Scholar leave approved by HOD. Granted official leave permission."
     else:
         leave.hod_status = "REJECTED"
-        leave.hod_remarks = body.remarks or "Rejected by HOD"
+        leave.hod_remarks = clean_remarks or "Rejected by HOD"
         leave.hod_action_at = datetime.utcnow()
         leave.hod_user_id = int_user_id
         leave.final_status = "REJECTED"
@@ -1015,7 +1041,7 @@ async def hod_review_student_leave(
     # Audit Logging
     audit = AuditLog(
         user_id=int_user_id,
-        ip_address=request.client.host if request and request.client else "127.0.0.1",
+        ip_address=get_trusted_client_ip(request),
         action=f"STUDENT_LEAVE_HOD_{act}",
         target_entity="StudentLeave",
         target_id=leave.id,
@@ -1028,12 +1054,30 @@ async def hod_review_student_leave(
     return {"message": msg, "leave_id": leave_id, "status": leave.final_status}
 
 
+def _warden_gender_scope(current_user: dict) -> Optional[str]:
+    uname = str(current_user.get("Username") or current_user.get("sub") or "").lower()
+    if "boys" in uname:
+        return "MALE"
+    if "girls" in uname:
+        return "FEMALE"
+    return None
+
+
 @router.get("/student/pending-warden")
 async def get_student_leaves_pending_warden(
     current_user: dict = Depends(require_role("WARDEN", "SUPER_ADMIN")),
     db: AsyncSession = Depends(get_db),
 ):
     """Hostel Warden views hosteller leaves approved by HOD awaiting gate pass issuance."""
+    conditions = [
+        StudentLeave.residence_type == "HOSTELLER",
+        StudentLeave.hod_status == "APPROVED",
+        StudentLeave.warden_status == "PENDING",
+    ]
+    gender_scope = _warden_gender_scope(current_user)
+    if gender_scope:
+        conditions.append(Student.gender == gender_scope)
+
     stmt = select(
         StudentLeave, Student.name, Student.reg_no, Student.hostel_block_room, ClassRoom.class_code
     ).join(
@@ -1041,11 +1085,7 @@ async def get_student_leaves_pending_warden(
     ).join(
         ClassRoom, StudentLeave.class_id == ClassRoom.id
     ).where(
-        and_(
-            StudentLeave.residence_type == "HOSTELLER",
-            StudentLeave.hod_status == "APPROVED",
-            StudentLeave.warden_status == "PENDING"
-        )
+        and_(*conditions)
     ).order_by(StudentLeave.created_at)
 
     res = await db.execute(stmt)
@@ -1077,18 +1117,23 @@ async def warden_review_student_leave(
     db: AsyncSession = Depends(get_db),
 ):
     """Hostel Warden approves Level 3 $\rightarrow$ generates digital QR Gatepass Token."""
-    stmt = select(StudentLeave).where(StudentLeave.id == leave_id)
+    stmt = select(StudentLeave, Student.gender).join(Student, StudentLeave.student_id == Student.id).where(StudentLeave.id == leave_id)
     res = await db.execute(stmt)
-    leave = res.scalar_one_or_none()
-    if not leave:
+    row_w = res.first()
+    if not row_w:
         raise HTTPException(status_code=404, detail="Student leave ticket not found.")
+    leave, stu_gender = row_w
+    gender_scope = _warden_gender_scope(current_user)
+    if gender_scope and stu_gender and stu_gender.upper() != gender_scope:
+        raise HTTPException(status_code=403, detail="Access denied: cannot review hostel outpass outside your assigned wing.")
 
     act = body.action.upper()
+    clean_remarks = sanitize_text(body.remarks, max_len=500)
     int_user_id = await _resolve_int_user_id(db, current_user)
 
     if act == "APPROVE":
         leave.warden_status = "APPROVED"
-        leave.warden_remarks = body.remarks or "Approved by Hostel Warden"
+        leave.warden_remarks = clean_remarks or "Approved by Hostel Warden"
         leave.warden_action_at = datetime.utcnow()
         leave.warden_user_id = int_user_id
         leave.final_status = "APPROVED"
@@ -1108,7 +1153,7 @@ async def warden_review_student_leave(
         msg = f"Hostel outpass approved! Digital Gate Token #{token} generated."
     else:
         leave.warden_status = "REJECTED"
-        leave.warden_remarks = body.remarks or "Rejected by Hostel Warden"
+        leave.warden_remarks = clean_remarks or "Rejected by Hostel Warden"
         leave.warden_action_at = datetime.utcnow()
         leave.warden_user_id = int_user_id
         leave.final_status = "REJECTED"
@@ -1117,7 +1162,7 @@ async def warden_review_student_leave(
     # Audit Logging
     audit = AuditLog(
         user_id=int_user_id,
-        ip_address=request.client.host if request and request.client else "127.0.0.1",
+        ip_address=get_trusted_client_ip(request),
         action=f"STUDENT_LEAVE_WARDEN_{act}",
         target_entity="StudentLeave",
         target_id=leave.id,
@@ -1133,13 +1178,16 @@ async def warden_review_student_leave(
 @router.post("/gatepass/verify")
 async def verify_gate_outpass(
     body: GateVerificationRequest,
+    request: Request,
+    current_user: dict = Depends(require_role("WARDEN", "ADMIN", "SUPER_ADMIN")),
     db: AsyncSession = Depends(get_db),
 ):
-    """Main Gate Security scans QR token to record Exit or Return timestamp."""
+    """Main Gate Security scans QR token to record Exit or Return timestamp (Authenticated Warden/Admin)."""
+    clean_tok = sanitize_text(body.pass_token, max_len=128).upper()
     stmt = select(HostelGatePass, Student.name, Student.reg_no).join(
         Student, HostelGatePass.student_id == Student.id
     ).where(
-        HostelGatePass.pass_token == body.pass_token.strip().upper()
+        HostelGatePass.pass_token == clean_tok
     )
     res = await db.execute(stmt)
     row = res.first()
@@ -1147,21 +1195,38 @@ async def verify_gate_outpass(
         raise HTTPException(status_code=404, detail="Invalid Gate Pass Token.")
 
     gp = row.HostelGatePass
-    act = body.action.upper()
+    act = body.action.strip().upper()
     now = datetime.utcnow()
+    officer_name = sanitize_text(current_user.get("Name") or body.security_officer_name or "Main Gate Security", max_len=100)
 
     if act == "EXIT":
+        if gp.valid_until and now > gp.valid_until:
+            raise HTTPException(status_code=400, detail="Gate pass validity has expired.")
+        if gp.pass_status == "RETURNED":
+            raise HTTPException(status_code=409, detail="This gate pass has already been completed and returned.")
         gp.gate_exit_at = now
         gp.pass_status = "EXITED"
-        gp.security_officer_name = body.security_officer_name
+        gp.security_officer_name = officer_name
         msg = f"Recorded EXIT for {row.name} ({row.reg_no}) at {now.strftime('%H:%M:%S')}."
     elif act == "RETURN":
+        if gp.pass_status == "RETURNED":
+            raise HTTPException(status_code=409, detail="Return already recorded for this gate pass.")
         gp.gate_return_at = now
         gp.pass_status = "RETURNED"
+        gp.security_officer_name = officer_name
         msg = f"Recorded RETURN for {row.name} ({row.reg_no}) at {now.strftime('%H:%M:%S')}."
     else:
         raise HTTPException(status_code=400, detail="Action must be EXIT or RETURN.")
 
+    int_uid = await _resolve_int_user_id(db, current_user)
+    db.add(AuditLog(
+        user_id=int_uid,
+        ip_address=get_trusted_client_ip(request),
+        action=f"GATEPASS_{act}",
+        target_entity="HostelGatePass",
+        target_id=gp.id,
+        new_values={"pass_status": gp.pass_status, "officer": officer_name},
+    ))
     await db.commit()
     return {
         "message": msg,

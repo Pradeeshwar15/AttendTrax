@@ -24,10 +24,11 @@ services:
     container_name: attendtrax_api
     restart: always
     environment:
-      - DATABASE_URL=postgresql+asyncpg://attendtrax_user:${DB_PASSWORD:-AttendTraxSecure2026!}@postgres:5432/attendtrax_db
+      - DATABASE_URL=postgresql+asyncpg://attendtrax_user:${DB_PASSWORD:?Set DB_PASSWORD in environment}@postgres:5432/attendtrax_db
       - REDIS_URL=redis://redis:6379/0
-      - SECRET_KEY=${SECRET_KEY:-AttendTrax_SuperSecretEnterpriseKey_2026}
-      - ALLOWED_ORIGINS=*
+      - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY in environment}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://attendtrax.vercel.app,https://attendtrax-frontend.vercel.app}
+      - DEBUG=False
       - PORT=8000
     depends_on:
       postgres:
@@ -43,7 +44,7 @@ services:
     environment:
       - POSTGRES_DB=attendtrax_db
       - POSTGRES_USER=attendtrax_user
-      - POSTGRES_PASSWORD=${DB_PASSWORD:-AttendTraxSecure2026!}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:?Set DB_PASSWORD in environment}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -70,7 +71,7 @@ services:
       - POSTGRES_HOST=postgres
       - POSTGRES_DB=attendtrax_db
       - POSTGRES_USER=attendtrax_user
-      - POSTGRES_PASSWORD=${DB_PASSWORD:-AttendTraxSecure2026!}
+      - POSTGRES_PASSWORD=${DB_PASSWORD:?Set DB_PASSWORD in environment}
       - SCHEDULE=@daily
       - BACKUP_KEEP_DAYS=30
       - BACKUP_KEEP_WEEKS=8

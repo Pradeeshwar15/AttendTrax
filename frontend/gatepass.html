@@ -346,7 +346,7 @@ async function verifyPass(action) {
             }
             ${actionLabel}
           </h3>
-          <span style="font-size:0.8rem;background:var(--gray-100);padding:3px 8px;border-radius:4px;font-weight:600;">${res.timestamp}</span>
+          <span style="font-size:0.8rem;background:var(--gray-100);padding:3px 8px;border-radius:4px;font-weight:600;">${escapeHtml(res.timestamp)}</span>
         </div>
         <div style="margin-top:1rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0.75rem;font-size:0.9rem;">
           <div><span class="text-muted text-xs">Student Name:</span><br/><strong>${escapeHtml(res.student_name)}</strong></div>

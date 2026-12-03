@@ -70,7 +70,7 @@ async function fetchInAppNotifications() {
           const bg = n.is_read ? '#ffffff' : '#f0fdf4';
           const dot = n.is_read ? '' : '<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#10b981;margin-right:6px;"></span>';
           return `
-            <div style="padding:0.65rem 0.85rem;background:${bg};border-bottom:1px solid #f1f5f9;cursor:pointer;transition:background 0.2s;" onclick="handleNotificationClick(${n.id}, '${_esc(n.action_url || '')}')">
+            <div class="notif-item-row" data-id="${Number(n.id)}" data-url="${_esc(n.action_url || '')}" style="padding:0.65rem 0.85rem;background:${bg};border-bottom:1px solid #f1f5f9;cursor:pointer;transition:background 0.2s;">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;">
                 <strong style="font-size:0.8rem;color:#0f172a;">${dot}${_esc(n.title)}</strong>
                 <span class="text-xs text-muted" style="font-size:0.7rem;white-space:nowrap;">${_esc(n.created_at)}</span>
@@ -79,6 +79,9 @@ async function fetchInAppNotifications() {
             </div>
           `;
         }).join('');
+        notifList.querySelectorAll('.notif-item-row').forEach(el => {
+          el.addEventListener('click', () => handleNotificationClick(Number(el.dataset.id), el.dataset.url || ''));
+        });
       }
     }
   } catch (err) {
@@ -94,7 +97,7 @@ async function handleNotificationClick(notifId, actionUrl) {
       const hash = actionUrl.includes('#') ? actionUrl.split('#')[1] : null;
       if (hash && typeof switchSection === 'function') {
         switchSection(hash);
-      } else if (actionUrl) {
+      } else if (typeof isSafeUrl === 'function' ? isSafeUrl(actionUrl) : actionUrl.startsWith('/')) {
         window.location.href = actionUrl;
       }
     }
@@ -287,7 +290,7 @@ function renderDepartmentBenchmark(benchmarks, deptCode) {
   const tbody = document.getElementById('exec-dept-benchmark-tbody');
   if (tbody) {
     if (!displayBenchmarks.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="text-center text-muted" style="padding:1.5rem;">No benchmark data available for ${deptCode}.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="text-center text-muted" style="padding:1.5rem;">No benchmark data available for ${_esc(deptCode)}.</td></tr>`;
     } else {
       tbody.innerHTML = displayBenchmarks.map((b, idx) => {
         const color = DEPT_COLORS[b.code] || '#4f46e5';
@@ -301,7 +304,7 @@ function renderDepartmentBenchmark(benchmarks, deptCode) {
 
         const statusBadge = b.is_fully_marked
           ? '<span class="badge badge-success"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="vertical-align:-1px;margin-right:3px;"><polyline points="20 6 9 17 4 12"/></svg> 100% Marked</span>'
-          : `<span class="badge badge-warning"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:3px;"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> ${b.today_status}</span>`;
+          : `<span class="badge badge-warning"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-1px;margin-right:3px;"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> ${_esc(b.today_status)}</span>`;
 
         return `
           <tr ${isFiltered ? 'style="background:rgba(37,99,235,0.06);"' : ''}>
@@ -310,8 +313,8 @@ function renderDepartmentBenchmark(benchmarks, deptCode) {
               <div class="flex items-center gap-2">
                 <span class="dept-dot" style="background-color: ${color}"></span>
                 <div>
-                  <strong>${b.code}</strong>
-                  <div class="text-xs text-muted" style="max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${b.name}</div>
+                  <strong>${_esc(b.code)}</strong>
+                  <div class="text-xs text-muted" style="max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_esc(b.name)}</div>
                 </div>
               </div>
             </td>
@@ -674,7 +677,7 @@ function renderLiveRadarTable(classes) {
       ? '<span class="text-xs text-muted">Complete</span>'
       : isBoardRole()
       ? '<span class="text-xs text-warning font-semibold">Pending</span>'
-      : `<button type="button" class="btn btn-secondary btn-xs" onclick="nudgeDepartmentHOD('${c.department}', '${c.class_code}')" style="display:inline-flex;align-items:center;gap:0.25rem;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg> Nudge HOD</button>`;
+      : `<button type="button" class="btn btn-secondary btn-xs exec-nudge-btn" data-dept="${_esc(c.department)}" data-class="${_esc(c.class_code)}" style="display:inline-flex;align-items:center;gap:0.25rem;"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg> Nudge HOD</button>`;
 
     return `
       <tr>
@@ -690,6 +693,9 @@ function renderLiveRadarTable(classes) {
       </tr>
     `;
   }).join('');
+  tbody.querySelectorAll('.exec-nudge-btn').forEach(btn => {
+    btn.addEventListener('click', () => nudgeDepartmentHOD(btn.dataset.dept, btn.dataset.class));
+  });
 }
 
 function nudgeDepartmentHOD(dept, classCode) {
@@ -1976,7 +1982,7 @@ async function loadDailyActiveFacultyLeaves() {
   const queryDate = dateInput ? dateInput.value : '';
   const deptCode = deptSelect ? deptSelect.value : 'ALL';
 
-  tbody.innerHTML = `<tr><td colspan="9" class="text-center text-muted" style="padding:1.5rem;"><div class="loader-ring"></div><div style="margin-top:0.5rem;">Fetching faculties on leave for ${queryDate || 'today'}...</div></td></tr>`;
+  tbody.innerHTML = `<tr><td colspan="9" class="text-center text-muted" style="padding:1.5rem;"><div class="loader-ring"></div><div style="margin-top:0.5rem;">Fetching faculties on leave for ${_esc(queryDate || 'today')}...</div></td></tr>`;
 
   try {
     const params = new URLSearchParams();
@@ -1986,7 +1992,7 @@ async function loadDailyActiveFacultyLeaves() {
     const res = await api.get(`/leaves/faculty/active-on-date?${params.toString()}`);
     const records = Array.isArray(res) ? res : (res?.faculties_on_leave || []);
     if (!records.length) {
-      tbody.innerHTML = `<tr><td colspan="9" class="text-center text-muted" style="padding:1.5rem;">No faculty members on approved leave on <strong>${queryDate}</strong> for the selected scope. All faculty members accounted for.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" class="text-center text-muted" style="padding:1.5rem;">No faculty members on approved leave on <strong>${_esc(queryDate)}</strong> for the selected scope. All faculty members accounted for.</td></tr>`;
       return;
     }
 
@@ -2082,7 +2088,7 @@ async function loadDepartmentReports(deptCode) {
       const classes = data.class_stats || [];
       if (matrixTbody) {
         if (!classes.length) {
-          matrixTbody.innerHTML = `<tr><td colspan="7" class="text-center text-muted" style="padding:1.5rem;">No active sections registered for ${deptCode}.</td></tr>`;
+          matrixTbody.innerHTML = `<tr><td colspan="7" class="text-center text-muted" style="padding:1.5rem;">No active sections registered for ${_esc(deptCode)}.</td></tr>`;
         } else {
           matrixTbody.innerHTML = classes.map(c => {
             const cPct = c.percentage || 0;
@@ -2105,13 +2111,16 @@ async function loadDepartmentReports(deptCode) {
                   <span class="badge ${c.defaulters > 0 ? 'badge-absent' : 'badge-success'}">${c.defaulters || 0}</span>
                 </td>
                 <td>
-                  <button type="button" class="btn btn-secondary btn-xs" onclick="selectAndLoadClassReport('${c.class_id}')" style="display:inline-flex;align-items:center;gap:0.25rem;font-weight:600;padding:3px 8px;">
+                  <button type="button" class="btn btn-secondary btn-xs exec-view-roster-btn" data-class="${_esc(c.class_id)}" style="display:inline-flex;align-items:center;gap:0.25rem;font-weight:600;padding:3px 8px;">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg> View Roster
                   </button>
                 </td>
               </tr>
             `;
           }).join('');
+          matrixTbody.querySelectorAll('.exec-view-roster-btn').forEach(btn => {
+            btn.addEventListener('click', () => selectAndLoadClassReport(btn.dataset.class));
+          });
         }
       }
 

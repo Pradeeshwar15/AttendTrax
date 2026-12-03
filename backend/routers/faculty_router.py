@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import select, and_, or_, func, case, text, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from auth import csv_safe
 from database import get_db
 from dependencies import require_role
 from models import (
@@ -823,6 +824,12 @@ async def get_faculty_submitted_attendance_detail(
         sess, c_code, c_name, sub_code, sub_name = s_row
         if is_restricted_fac and fac_uid and sess.faculty_id != fac_uid:
             raise HTTPException(status_code=403, detail="You can only view attendance sessions that you submitted.")
+        if user_role == "DEPT_ADMIN":
+            cls_dept_row = (await db.execute(select(ClassRoom.department_id, Department.code).join(Department, ClassRoom.department_id == Department.id).where(ClassRoom.id == sess.class_id))).first()
+            hod_dept_id = current_user.get("department_id")
+            is_plc_hod = str(current_user.get("department_code") or "").upper() == "PLACEMENT" or "placement" in str(current_user.get("Username") or current_user.get("sub") or "").lower()
+            if not is_plc_hod and cls_dept_row and hod_dept_id and cls_dept_row[0] != hod_dept_id:
+                raise HTTPException(status_code=403, detail="Unauthorized to view sessions outside your department.")
 
         rec_rows = (
             await db.execute(
@@ -1278,14 +1285,14 @@ async def export_subject_logbook_matrix_csv(
         for c in data["columns"]
     ]
     pct_col_title = "Placement %" if is_plc else "Subject %"
-    writer.writerow(["#", "Register No", "Student Name", *col_headers, "Present", "Absent", "OD", "Attended", "Total", pct_col_title])
+    writer.writerow(["#", "Register No", "Student Name", *[csv_safe(h) for h in col_headers], "Present", "Absent", "OD", "Attended", "Total", pct_col_title])
 
     for idx, r in enumerate(data["rows"], 1):
-        cell_vals = [r["statuses"].get(str(c["session_id"]), "-") for c in data["columns"]]
+        cell_vals = [csv_safe(r["statuses"].get(str(c["session_id"]), "-")) for c in data["columns"]]
         writer.writerow([
             idx,
-            r["reg_no"],
-            r["name"],
+            csv_safe(r["reg_no"]),
+            csv_safe(r["name"]),
             *cell_vals,
             r["present"],
             r["absent"],

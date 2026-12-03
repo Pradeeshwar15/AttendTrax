@@ -510,9 +510,18 @@
           <div class="card-body">
             <form id="password-form" class="form-stack" style="gap:1rem;">
               <div class="form-group">
+                <label class="form-label" for="current-password">Current Password</label>
+                <div style="position: relative;">
+                  <input type="password" id="current-password" class="form-control" required placeholder="Enter current password" style="padding-right: 40px;" />
+                  <button type="button" class="pwd-toggle" onclick="togglePwd('current-password', this)" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #64748b;" aria-label="Toggle password visibility">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="eye-icon"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="form-group">
                 <label class="form-label" for="new-password">New Password</label>
                 <div style="position: relative;">
-                  <input type="password" id="new-password" class="form-control" required placeholder="Enter new password" style="padding-right: 40px;" />
+                  <input type="password" id="new-password" class="form-control" required minlength="8" placeholder="Enter new password (min. 8 chars)" style="padding-right: 40px;" />
                   <button type="button" class="pwd-toggle" onclick="togglePwd('new-password', this)" style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #64748b;" aria-label="Toggle password visibility">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="eye-icon"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                   </button>
@@ -1032,18 +1041,18 @@ function renderSubjectGrid(subjects) {
   }
   grid.innerHTML = '';
   subjects.forEach(s => {
-    const pct = s.percentage;
+    const pct = Number(s.percentage) || 0;
     const cls = pct >= 75 ? 'good' : pct >= 60 ? 'warn' : 'danger';
     const barCls = pct >= 75 ? 'progress-good' : pct >= 60 ? 'progress-warn' : 'progress-danger';
     grid.innerHTML += `
       <div class="subject-card">
-        <div class="subj-name">${s.subject_name}</div>
+        <div class="subj-name">${escapeHtml(s.subject_name)}</div>
         <div class="subj-pct ${cls}">${pct}%</div>
         <div style="margin-top:0.5rem;">
           <div class="progress-bar-wrap"><div class="progress-bar ${barCls}" style="width:${pct}%"></div></div>
         </div>
         <div class="flex justify-between" style="margin-top:0.4rem;">
-          <span class="text-xs text-muted">${s.attended}/${s.total} hours</span>
+          <span class="text-xs text-muted">${Number(s.attended) || 0}/${Number(s.total) || 0} hours</span>
           <span class="badge ${pct>=75?'badge-info':pct>=60?'badge-warning':'badge-absent'}">${pct>=75?'On Track':pct>=60?'Low':'Critical'}</span>
         </div>
       </div>`;
@@ -1061,11 +1070,11 @@ function renderHistory(rows) {
   [...rows].reverse().forEach(row => {
     const hours = ['H1','H2','H3','H4','H5','H6','H7','H8'];
     const cells = hours.map(h => {
-      const v = (row[h] || row['DAY'] || '-').toUpperCase();
+      const v = String(row[h] || row['DAY'] || '-').toUpperCase();
       const cls = v === 'P' ? 'cal-P' : v === 'A' ? 'cal-A' : v === 'OD' ? 'cal-OD' : v === '-' ? 'cal-fr' : 'cal-na';
-      return `<td class="${cls}" style="padding:4px 8px;">${v === '-' ? '—' : v}</td>`;
+      return `<td class="${cls}" style="padding:4px 8px;">${v === '-' ? '—' : escapeHtml(v)}</td>`;
     }).join('');
-    tbody.innerHTML += `<tr><td style="white-space:nowrap;font-size:0.8rem;padding:6px 12px;">${row.date}</td>${cells}</tr>`;
+    tbody.innerHTML += `<tr><td style="white-space:nowrap;font-size:0.8rem;padding:6px 12px;">${escapeHtml(row.date)}</td>${cells}</tr>`;
   });
 }
 
@@ -1098,15 +1107,20 @@ function renderPlacementHistory(rows) {
 // ── Change Password ──────────────────────────────────────────────────────────
 document.getElementById('password-form')?.addEventListener('submit', async (e) => {
   e.preventDefault();
+  const curPwd = document.getElementById('current-password')?.value || '';
   const newPwd = document.getElementById('new-password').value;
   const confirmPwd = document.getElementById('confirm-password').value;
-  
+
+  if (!curPwd) {
+    showToast('Please enter your current password.', 'warning');
+    return;
+  }
   if (newPwd !== confirmPwd) {
     showToast('Passwords do not match!', 'error');
     return;
   }
-  if (newPwd.length < 6) {
-    showToast('Password must be at least 6 characters.', 'warning');
+  if (newPwd.length < 8) {
+    showToast('Password must be at least 8 characters.', 'warning');
     return;
   }
 
@@ -1116,7 +1130,7 @@ document.getElementById('password-form')?.addEventListener('submit', async (e) =
   btn.innerHTML = '<span class="spinner"></span> Updating...';
 
   try {
-    const res = await api.post('/auth/change-password', { new_password: newPwd });
+    const res = await api.post('/auth/change-password', { current_password: curPwd, new_password: newPwd });
     showToast(res.message || 'Password changed successfully!', 'success');
     document.getElementById('password-form').reset();
   } catch (err) {

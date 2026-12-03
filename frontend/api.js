@@ -105,10 +105,13 @@ function showWarmupPill(show, text = 'Connecting to live server…') {
     _warmupPillEl = document.createElement('div');
     _warmupPillEl.id = 'server-warmup-pill';
     _warmupPillEl.className = 'server-warmup-pill';
-    _warmupPillEl.innerHTML = `
-      <span class="warmup-spinner"></span>
-      <span class="warmup-text">${text}</span>
-    `;
+    const spin = document.createElement('span');
+    spin.className = 'warmup-spinner';
+    const txt = document.createElement('span');
+    txt.className = 'warmup-text';
+    txt.textContent = text;
+    _warmupPillEl.appendChild(spin);
+    _warmupPillEl.appendChild(txt);
     document.body.appendChild(_warmupPillEl);
   }
   clearTimeout(_warmupDismissTimer);
@@ -322,7 +325,14 @@ function showToast(message, type = 'info', duration = 4000) {
   };
   const toast = document.createElement('div');
   toast.className = `toast toast-${type}`;
-  toast.innerHTML = `<span class="toast-icon" style="display:inline-flex;align-items:center;">${icons[type] || icons.info}</span><span>${message}</span>`;
+  const iconWrap = document.createElement('span');
+  iconWrap.className = 'toast-icon';
+  iconWrap.style.cssText = 'display:inline-flex;align-items:center;';
+  iconWrap.innerHTML = icons[type] || icons.info;
+  const msgSpan = document.createElement('span');
+  msgSpan.textContent = String(message ?? '');
+  toast.appendChild(iconWrap);
+  toast.appendChild(msgSpan);
   container.appendChild(toast);
   setTimeout(() => {
     toast.classList.add('leaving');
@@ -373,7 +383,7 @@ function todayShort() {
   return `${dd}-${mm}-${yyyy}`;
 }
 
-// ── XSS Sanitizer ──────────────────────────────────────────────────────────
+// ── XSS & URL Sanitizers ───────────────────────────────────────────────────
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
   return String(str)
@@ -384,6 +394,24 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 window.escapeHtml = escapeHtml;
+
+function isSafeUrl(url) {
+  const s = String(url || '').trim();
+  if (!s) return false;
+  if (s.startsWith('/') || s.startsWith('#') || /^[a-zA-Z0-9._-]+(\.html)?(#.*)?$/.test(s)) return true;
+  try {
+    const u = new URL(s, window.location.origin);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch (e) {
+    return false;
+  }
+}
+window.isSafeUrl = isSafeUrl;
+
+function sanitizeInput(str, maxLen = 500) {
+  return String(str ?? '').replace(/\0/g, '').trim().slice(0, maxLen);
+}
+window.sanitizeInput = sanitizeInput;
 
 function requireAuth(expectedRole) {
   const token = getToken();

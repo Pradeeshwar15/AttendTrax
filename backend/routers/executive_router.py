@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
 from dependencies import require_role
-from auth import verify_password
+from auth import verify_password, csv_safe
 from models import (
     Department, User, ClassRoom, Student, Faculty, Subject,
     AttendanceSession, AttendanceRecord, FacultyLeave, AuditLog,
@@ -790,7 +790,7 @@ async def get_leave_sanction_docket(
     elif role == "DEPT_ADMIN":
         from routers.leave_router import _resolve_int_dept_id
         int_did = await _resolve_int_dept_id(db, current_user)
-        if int_did and r.department_id != int_did:
+        if not int_did or r.department_id != int_did:
             raise HTTPException(status_code=403, detail="Unauthorized to access sanction dockets outside your department.")
 
     total_days = (r.end_date - r.start_date).days + 1 if (r.start_date and r.end_date) else 1
@@ -1634,7 +1634,7 @@ async def executive_export_single_dataset(
         w = csv.writer(buf)
         w.writerow(["Register Number", "Student Name", "Department", "Class ID", "Year", "Section", "Status"])
         for r in rows:
-            w.writerow([r.reg_no, r.name, r.department, r.class_id or "", r.year or "", r.section or "", r.status])
+            w.writerow([csv_safe(r.reg_no), csv_safe(r.name), csv_safe(r.department), csv_safe(r.class_id or ""), r.year or "", csv_safe(r.section or ""), csv_safe(r.status)])
         return Response(
             content=buf.getvalue(),
             media_type="text/csv",
@@ -1662,7 +1662,7 @@ async def executive_export_single_dataset(
         w = csv.writer(buf)
         w.writerow(["Faculty ID", "Full Name", "Department", "Email", "Role", "Designation"])
         for r in rows:
-            w.writerow([r.faculty_id, r.full_name, r.department, r.email, r.role, r.designation or "Faculty"])
+            w.writerow([csv_safe(r.faculty_id), csv_safe(r.full_name), csv_safe(r.department), csv_safe(r.email), csv_safe(r.role), csv_safe(r.designation or "Faculty")])
         return Response(
             content=buf.getvalue(),
             media_type="text/csv",
@@ -1718,12 +1718,12 @@ async def executive_export_single_dataset(
             w.writerow([
                 r.id,
                 r.session_date.strftime("%d-%m-%Y") if isinstance(r.session_date, (date, datetime)) else str(r.session_date),
-                r.department,
-                r.class_id,
-                r.slot_hour,
-                r.session_type,
-                r.subject_code or "—",
-                r.faculty_name or "—",
+                csv_safe(r.department),
+                csv_safe(r.class_id),
+                csv_safe(r.slot_hour),
+                csv_safe(r.session_type),
+                csv_safe(r.subject_code or "—"),
+                csv_safe(r.faculty_name or "—"),
                 tot,
                 pres,
                 r.absent or 0,

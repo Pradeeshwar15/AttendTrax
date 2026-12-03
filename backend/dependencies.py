@@ -6,7 +6,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 
-from auth import decode_token, is_token_revoked
+from auth import decode_token, is_token_revoked, is_token_revoked_db
 from config import get_settings
 from database import get_session_factory
 from models import User, Student, ClassRoom, Department
@@ -37,6 +37,12 @@ async def get_current_user(
     try:
         session_factory = get_session_factory()
         async with session_factory() as session:
+            if await is_token_revoked_db(session, payload):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Session signed out. Please login again.",
+                )
+
             stmt = (
                 select(User, Department.code)
                 .outerjoin(Department, User.department_id == Department.id)
@@ -46,6 +52,11 @@ async def get_current_user(
             row = res.first()
             if row:
                 user_obj, dept_code = row
+                if str(user_obj.status or "").upper() != "ACTIVE":
+                    raise HTTPException(
+                        status_code=status.HTTP_401_UNAUTHORIZED,
+                        detail="Account is inactive or suspended.",
+                    )
                 cls_id = ""
                 reg_no = user_obj.username
                 if user_obj.role == "STUDENT":
@@ -76,6 +87,8 @@ async def get_current_user(
                     "RegNo": reg_no,
                     "reg_no": reg_no,
                 }
+    except HTTPException:
+        raise
     except Exception as exc:
         print(f"[AUTH DB LOOKUP ERROR] {exc}")
 
@@ -87,15 +100,15 @@ def require_role(*roles: str):
         user_role = (current_user.get("role") or current_user.get("Role") or "").upper()
         allowed = [r.upper() for r in roles]
 
-        # Hierarchy: SUPER_ADMIN and ADMIN have access to all admin/faculty/warden management endpoints
-        if user_role in ["SUPER_ADMIN", "ADMIN"]:
-            if any(r in ["SUPER_ADMIN", "ADMIN", "DEPT_ADMIN", "CLASS_INCHARGE", "FACULTY", "WARDEN"] for r in allowed):
+        # Hierarchy: SUPER_ADMIN and ADMIN have access to administrative/operational endpoints
+        if user_role in ("SUPER_ADMIN", "ADMIN"):
+            if any(r in ("SUPER_ADMIN", "ADMIN", "DEPT_ADMIN", "CLASS_INCHARGE", "FACULTY", "WARDEN") for r in allowed):
                 return current_user
 
         if user_role not in allowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Access restricted to roles: {', '.join(roles)}. Current role: {user_role}",
+                detail="Access denied: insufficient privileges.",
             )
         return current_user
     return checker

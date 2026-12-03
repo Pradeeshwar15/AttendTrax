@@ -148,20 +148,18 @@ async def migrate_between_regions(source_url: str, target_url: str):
 
 
 if __name__ == "__main__":
-    old_ireland_default = "postgresql://postgres.ubkvrgwwelrrwqtlmqcq:bY69u08s7eu0aKZo@aws-0-eu-west-1.pooler.supabase.com:5432/postgres"
-
     if len(sys.argv) >= 3:
         src = sys.argv[1]
         tgt = sys.argv[2]
     elif len(sys.argv) == 2:
         tgt = sys.argv[1]
-        src = os.getenv("OLD_DATABASE_URL", old_ireland_default)
+        src = os.getenv("OLD_DATABASE_URL", "")
     else:
-        src = os.getenv("OLD_DATABASE_URL", old_ireland_default)
+        src = os.getenv("OLD_DATABASE_URL", "")
         tgt = os.getenv("DATABASE_URL", "")
 
-    if not tgt or src == tgt:
-        print("Usage: python backend/scripts/migrate_supabase_region.py [SOURCE_URL] <TARGET_URL>")
+    if not src or not tgt or src == tgt:
+        print("Usage: OLD_DATABASE_URL=<SOURCE_URL> DATABASE_URL=<TARGET_URL> python backend/scripts/migrate_supabase_region.py")
         sys.exit(1)
 
     asyncio.run(migrate_between_regions(src, tgt))
