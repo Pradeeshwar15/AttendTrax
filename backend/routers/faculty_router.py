@@ -544,7 +544,15 @@ async def get_class_report(
                 stu_ids = [s.id for s in students]
 
                 if is_placement_user(current_user):
-                    # Compute statistics strictly from placement_attendance
+                    # Compute statistics strictly from placement_attendance (optionally filtered by subject/slot)
+                    pl_conds = [
+                        PlacementAttendance.student_id.in_(stu_ids),
+                        PlacementAttendance.class_id == cid,
+                    ]
+                    if subject_id and subject_id.strip():
+                        sub_cond = _placement_subject_condition(subject_id)
+                        if sub_cond is not None:
+                            pl_conds.append(sub_cond)
                     rec_stmt = (
                         select(
                             PlacementAttendance.student_id,
@@ -553,7 +561,7 @@ async def get_class_report(
                             func.sum(case((PlacementAttendance.status == "A", 1), else_=0)).label("absent"),
                             func.sum(case((PlacementAttendance.status == "OD", 1), else_=0)).label("od")
                         )
-                        .where(PlacementAttendance.student_id.in_(stu_ids))
+                        .where(and_(*pl_conds))
                         .group_by(PlacementAttendance.student_id)
                     )
                 elif subject_id and subject_id.strip():
@@ -894,18 +902,55 @@ def _short_period_label(hour_str: str) -> str:
     return h[:8]
 
 
-async def _build_subject_logbook_data(
-    db: AsyncSession,
-    class_id: str,
-    subject_id: Optional[str] = "",
-    start_date: Optional[str] = None,
-    end_date: Optional[str] = None,
-) -> dict:
-    """Build 2D Class + Subject Log Book Matrix (students left x chronological Date+Period columns)."""
+_PLACEMENT_SHORT_MAP = {
+    "training_classes": "Train",
+    "technical_assessment": "TechTest",
+    "leetcode_hackerrank": "LeetCode",
+    "mock_interview": "MockInt",
+    "gd_session": "GD",
+    "placement_meets": "PlcMeet",
+    "PLACEMENT": "PLC",
+}
+
+
+def _short_placement_slot_label(slot_type: str, training_topic: Optional[str] = None) -> str:
+    """Compact header label for a Placement Date x Subject/Slot matrix column."""
+    st = str(slot_type or "PLACEMENT").strip()
+    if st in _PLACEMENT_SHORT_MAP:
+        return _PLACEMENT_SHORT_MAP[st]
+    if st.lower() in _PLACEMENT_SHORT_MAP:
+        return _PLACEMENT_SHORT_MAP[st.lower()]
+    topic = str(training_topic or "").strip()
+    if topic and " - " in topic:
+        return topic.split(" - ")[0].strip()[:12]
+    return st[:12]
+
+
+def _placement_subject_condition(subject_id: str):
+    """Build SQLAlchemy OR condition matching a Placement Subject code, slot_type slug, or topic prefix."""
+    clean_sub = str(subject_id or "").strip()
+    if not clean_sub or clean_sub.upper() == "ALL":
+        return None
+    upper_sub = clean_sub.upper()
+    resolved_slot = _resolve_placement_slot_key("", clean_sub).upper()
+    alias_slot = PLACEMENT_SLOT_ALIASES.get(clean_sub.lower(), "").upper()
+    candidates = {upper_sub, resolved_slot}
+    if alias_slot:
+        candidates.add(alias_slot)
+    if upper_sub == "PLC-TECH":
+        candidates.add("PLACEMENT")
+    return or_(
+        func.upper(PlacementAttendance.slot_type).in_(sorted(candidates)),
+        func.upper(PlacementAttendance.training_topic) == upper_sub,
+        func.upper(PlacementAttendance.training_topic).like(f"{upper_sub} - %"),
+        func.upper(PlacementAttendance.training_topic).like(f"{upper_sub} %"),
+    )
+
+
+async def _resolve_class_and_dept(db: AsyncSession, class_id: str):
     clean_cid = str(class_id or "").strip().upper()
     if not clean_cid:
         raise HTTPException(status_code=400, detail="class_id is required.")
-
     cls_cond = or_(ClassRoom.class_code == clean_cid, ClassRoom.id == int(clean_cid)) if clean_cid.isdigit() else (ClassRoom.class_code == clean_cid)
     cls_row = (
         await db.execute(
@@ -916,8 +961,57 @@ async def _build_subject_logbook_data(
     ).first()
     if not cls_row:
         raise HTTPException(status_code=404, detail=f"Class '{clean_cid}' not found.")
+    return cls_row[0], cls_row[1]
 
-    cls_obj, dept_code = cls_row
+
+def _assemble_logbook_rows(students: list, columns: list, rec_grid: Dict[int, Dict[Union[int, str], str]]) -> tuple[list, float]:
+    """Assemble student matrix rows and average class percentage from rec_grid."""
+    rows = []
+    pct_sum = 0.0
+    for s in students:
+        s_map = rec_grid.get(s.id, {})
+        statuses = {}
+        p_cnt = 0
+        a_cnt = 0
+        od_cnt = 0
+        for col in columns:
+            sid_key = col["session_id"]
+            st = s_map.get(sid_key, "-")
+            statuses[str(sid_key)] = st
+            if st == "P":
+                p_cnt += 1
+            elif st == "A":
+                a_cnt += 1
+            elif st in ("OD", "ONDUTY", "ON DUTY"):
+                od_cnt += 1
+        tot = p_cnt + a_cnt + od_cnt
+        att = p_cnt + od_cnt
+        pct = round((att / tot) * 100, 1) if tot > 0 else 0.0
+        pct_sum += pct
+        rows.append({
+            "reg_no": s.reg_no,
+            "name": s.name,
+            "statuses": statuses,
+            "present": p_cnt,
+            "absent": a_cnt,
+            "od": od_cnt,
+            "attended": att,
+            "total": tot,
+            "percentage": pct,
+        })
+    avg_pct = round(pct_sum / len(rows), 1) if (rows and columns) else 0.0
+    return rows, avg_pct
+
+
+async def _build_subject_logbook_data(
+    db: AsyncSession,
+    class_id: str,
+    subject_id: Optional[str] = "",
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+) -> dict:
+    """Build 2D Class + Subject Log Book Matrix (students left x chronological Date+Period columns)."""
+    cls_obj, dept_code = await _resolve_class_and_dept(db, class_id)
     c_pk = cls_obj.id
 
     students = (
@@ -944,10 +1038,7 @@ async def _build_subject_logbook_data(
                 )
             )
         ).scalar_one_or_none()
-        if sub_obj:
-            sub_name_label = f"{sub_obj.subject_code} - {sub_obj.subject_name}"
-        else:
-            sub_name_label = clean_sub
+        sub_name_label = f"{sub_obj.subject_code} - {sub_obj.subject_name}" if sub_obj else clean_sub
 
     sess_stmt = (
         select(
@@ -1001,7 +1092,7 @@ async def _build_subject_logbook_data(
         })
 
     # Student_id -> {session_id: status}
-    rec_grid: Dict[int, Dict[int, str]] = {}
+    rec_grid: Dict[int, Dict[Union[int, str], str]] = {}
     if sess_ids:
         rec_rows = (
             await db.execute(
@@ -1012,47 +1103,131 @@ async def _build_subject_logbook_data(
         for sid, sess_id, st_val in rec_rows:
             rec_grid.setdefault(sid, {})[sess_id] = str(st_val or "-").strip().upper()
 
-    rows = []
-    pct_sum = 0.0
-    for s in students:
-        s_map = rec_grid.get(s.id, {})
-        statuses = {}
-        p_cnt = 0
-        a_cnt = 0
-        od_cnt = 0
-        for col in columns:
-            sid_key = col["session_id"]
-            st = s_map.get(sid_key, "-")
-            statuses[str(sid_key)] = st
-            if st == "P":
-                p_cnt += 1
-            elif st == "A":
-                a_cnt += 1
-            elif st in ("OD", "ONDUTY", "ON DUTY"):
-                od_cnt += 1
-        tot = p_cnt + a_cnt + od_cnt
-        att = p_cnt + od_cnt
-        pct = round((att / tot) * 100, 1) if tot > 0 else 0.0
-        pct_sum += pct
-        rows.append({
-            "reg_no": s.reg_no,
-            "name": s.name,
-            "statuses": statuses,
-            "present": p_cnt,
-            "absent": a_cnt,
-            "od": od_cnt,
-            "attended": att,
-            "total": tot,
-            "percentage": pct,
-        })
-
-    avg_pct = round(pct_sum / len(rows), 1) if (rows and columns) else 0.0
+    rows, avg_pct = _assemble_logbook_rows(students, columns, rec_grid)
     return {
         "read_only": True,
+        "mode": "ACADEMIC",
         "class_id": cls_obj.class_code,
         "class_name": cls_obj.class_name,
         "department": dept_code,
         "subject_id": clean_sub or "ALL",
+        "subject_label": sub_name_label,
+        "columns": columns,
+        "rows": rows,
+        "summary": {
+            "total_sessions": len(columns),
+            "total_students": len(rows),
+            "avg_percentage": avg_pct,
+        },
+    }
+
+
+async def _build_placement_logbook_data(
+    db: AsyncSession,
+    class_id: str,
+    subject_id: Optional[str] = "",
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+) -> dict:
+    """Build 2D Placement Log Book Matrix (willing students left x chronological Date+Subject/Slot columns)."""
+    cls_obj, dept_code = await _resolve_class_and_dept(db, class_id)
+    c_pk = cls_obj.id
+
+    clean_sub = str(subject_id or "").strip()
+    if clean_sub.upper() == "ALL":
+        clean_sub = ""
+
+    sub_name_label = "All Placement Subjects / Slots"
+    if clean_sub:
+        if clean_sub.lower() in PLACEMENT_SLOT_KEYS:
+            sub_name_label = PLACEMENT_SLOT_KEYS[clean_sub.lower()]
+        else:
+            plc_dept_id = (await db.execute(select(Department.id).where(Department.code == "PLACEMENT"))).scalar_one_or_none()
+            sub_obj = None
+            if plc_dept_id:
+                sub_obj = (
+                    await db.execute(
+                        select(Subject).where(
+                            and_(
+                                Subject.department_id == plc_dept_id,
+                                func.upper(Subject.subject_code) == clean_sub.upper(),
+                            )
+                        )
+                    )
+                ).scalar_one_or_none()
+            sub_name_label = f"{sub_obj.subject_code} - {sub_obj.subject_name}" if sub_obj else clean_sub
+
+    pl_stmt = (
+        select(PlacementAttendance, User.full_name.label("faculty_name"))
+        .outerjoin(User, PlacementAttendance.faculty_id == User.id)
+        .where(PlacementAttendance.class_id == c_pk)
+    )
+    sub_cond = _placement_subject_condition(clean_sub)
+    if sub_cond is not None:
+        pl_stmt = pl_stmt.where(sub_cond)
+
+    parsed_start = parse_date_str(start_date) if start_date else None
+    parsed_end = parse_date_str(end_date) if end_date else None
+    if parsed_start:
+        pl_stmt = pl_stmt.where(PlacementAttendance.attendance_date >= parsed_start)
+    if parsed_end:
+        pl_stmt = pl_stmt.where(PlacementAttendance.attendance_date <= parsed_end)
+
+    pl_stmt = pl_stmt.order_by(
+        PlacementAttendance.attendance_date.asc(),
+        PlacementAttendance.slot_type.asc(),
+        PlacementAttendance.created_at.asc(),
+    )
+    pl_rows = (await db.execute(pl_stmt)).all()
+
+    col_map: Dict[str, dict] = {}
+    columns = []
+    rec_grid: Dict[int, Dict[Union[int, str], str]] = {}
+
+    for pl, fname in pl_rows:
+        col_key = f"{pl.attendance_date.isoformat()}::{pl.slot_type}"
+        if col_key not in col_map:
+            d_full = pl.attendance_date.strftime("%d-%m-%Y")
+            d_short = pl.attendance_date.strftime("%d-%m")
+            topic_str = str(pl.training_topic or "").strip()
+            slot_lbl = _short_placement_slot_label(pl.slot_type, topic_str)
+            full_topic = topic_str or PLACEMENT_SLOT_KEYS.get(pl.slot_type, pl.slot_type)
+            col_entry = {
+                "session_id": col_key,
+                "date": d_full,
+                "iso_date": pl.attendance_date.isoformat(),
+                "short_date": d_short,
+                "hour": pl.slot_type,
+                "short_hour": slot_lbl,
+                "header_label": f"{d_short} · {slot_lbl}",
+                "subject_code": slot_lbl,
+                "subject_name": full_topic,
+                "faculty_name": fname or "Placement Faculty",
+            }
+            col_map[col_key] = col_entry
+            columns.append(col_entry)
+        rec_grid.setdefault(pl.student_id, {})[col_key] = str(pl.status or "-").strip().upper()
+
+    stu_filter = func.lower(Student.placement_willingness) == "active"
+    if rec_grid:
+        stu_filter = or_(stu_filter, Student.id.in_(list(rec_grid.keys())))
+
+    students = (
+        await db.execute(
+            select(Student)
+            .where(and_(Student.class_id == c_pk, Student.status == "ACTIVE", stu_filter))
+            .order_by(Student.reg_no)
+        )
+    ).scalars().all()
+
+    rows, avg_pct = _assemble_logbook_rows(students, columns, rec_grid)
+    return {
+        "read_only": True,
+        "mode": "PLACEMENT",
+        "class_id": cls_obj.class_code,
+        "class_name": cls_obj.class_name,
+        "department": dept_code,
+        "subject_id": clean_sub.upper() if clean_sub else "ALL",
         "subject_label": sub_name_label,
         "columns": columns,
         "rows": rows,
@@ -1073,7 +1248,9 @@ async def get_subject_logbook_matrix(
     current_user: dict = _faculty_dep,
     db: AsyncSession = Depends(get_db),
 ):
-    """Return 2D Class + Subject Log Book Matrix (students on left, Date & Period columns on top)."""
+    """Return 2D Class + Subject/Slot Log Book Matrix for Academic or Placement faculty."""
+    if is_placement_user(current_user):
+        return await _build_placement_logbook_data(db, class_id, subject_id, start_date, end_date)
     return await _build_subject_logbook_data(db, class_id, subject_id, start_date, end_date)
 
 
@@ -1086,16 +1263,22 @@ async def export_subject_logbook_matrix_csv(
     current_user: dict = _faculty_dep,
     db: AsyncSession = Depends(get_db),
 ):
-    """Export 2D Class + Subject Log Book Matrix as CSV."""
-    data = await _build_subject_logbook_data(db, class_id, subject_id, start_date, end_date)
+    """Export 2D Class + Subject/Slot Log Book Matrix as CSV (Academic or Placement)."""
+    is_plc = is_placement_user(current_user)
+    if is_plc:
+        data = await _build_placement_logbook_data(db, class_id, subject_id, start_date, end_date)
+    else:
+        data = await _build_subject_logbook_data(db, class_id, subject_id, start_date, end_date)
+
     buf = io.StringIO()
     writer = csv.writer(buf)
 
     col_headers = [
-        f"{c['date']} ({c['short_hour']})" + (f" [{c['subject_code']}]" if c["subject_code"] else "")
+        f"{c['date']} ({c['short_hour']})" + (f" [{c['subject_name']}]" if is_plc and c.get("subject_name") else (f" [{c['subject_code']}]" if c.get("subject_code") else ""))
         for c in data["columns"]
     ]
-    writer.writerow(["#", "Register No", "Student Name", *col_headers, "Present", "Absent", "OD", "Attended", "Total", "Subject %"])
+    pct_col_title = "Placement %" if is_plc else "Subject %"
+    writer.writerow(["#", "Register No", "Student Name", *col_headers, "Present", "Absent", "OD", "Attended", "Total", pct_col_title])
 
     for idx, r in enumerate(data["rows"], 1):
         cell_vals = [r["statuses"].get(str(c["session_id"]), "-") for c in data["columns"]]
@@ -1112,7 +1295,8 @@ async def export_subject_logbook_matrix_csv(
             f"{r['percentage']}%",
         ])
 
-    fname = f"LogBook_{data['class_id']}_{data['subject_id']}_{date.today().isoformat()}.csv"
+    prefix = "Placement_LogBook" if is_plc else "LogBook"
+    fname = f"{prefix}_{data['class_id']}_{data['subject_id']}_{date.today().isoformat()}.csv"
     return Response(
         content=buf.getvalue(),
         media_type="text/csv",

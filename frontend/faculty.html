@@ -490,9 +490,9 @@
               <div>
                 <h3 style="display:flex;align-items:center;gap:0.5rem;">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                  Class &amp; Subject Log Book Report (Date &times; Period Matrix)
+                  <span id="lb-panel-heading">Class &amp; Subject Log Book Report (Date &times; Period Matrix)</span>
                 </h3>
-                <p class="text-xs text-muted" style="margin-top:0.2rem;">
+                <p class="text-xs text-muted" id="lb-panel-desc" style="margin-top:0.2rem;">
                   Select a Class and Subject (e.g. Data Structures for III CSE A) to view every student's attendance across Dates &amp; Periods.
                 </p>
               </div>
@@ -510,7 +510,7 @@
                   </select>
                 </div>
                 <div class="form-group" style="margin-bottom:0;flex:1.2;min-width:210px;">
-                  <label class="form-label" for="logbook-subject" style="font-size:0.75rem;">Subject</label>
+                  <label class="form-label" for="logbook-subject" id="lb-subject-label" style="font-size:0.75rem;">Subject</label>
                   <select id="logbook-subject" class="form-control" style="font-size:0.85rem;padding:0.42rem 0.65rem;">
                     <option value="">All Subjects (Periods 1–8)</option>
                   </select>
@@ -534,21 +534,21 @@
             <div class="kpi-grid" style="margin-bottom:1rem;">
               <div class="kpi-card">
                 <div class="kpi-info">
-                  <div class="kpi-label">Periods Conducted</div>
+                  <div class="kpi-label" id="lb-kpi-sessions-label">Periods Conducted</div>
                   <div class="kpi-val" id="lb-kpi-sessions">0</div>
                   <div class="kpi-sub" id="lb-kpi-subject-sub">—</div>
                 </div>
               </div>
               <div class="kpi-card">
                 <div class="kpi-info">
-                  <div class="kpi-label">Enrolled Students</div>
+                  <div class="kpi-label" id="lb-kpi-students-label">Enrolled Students</div>
                   <div class="kpi-val" id="lb-kpi-students">0</div>
                   <div class="kpi-sub" id="lb-kpi-class-sub">—</div>
                 </div>
               </div>
               <div class="kpi-card">
                 <div class="kpi-info">
-                  <div class="kpi-label">Class Subject Avg %</div>
+                  <div class="kpi-label" id="lb-kpi-avg-label">Class Subject Avg %</div>
                   <div class="kpi-val" id="lb-kpi-avg">0%</div>
                   <div class="kpi-sub">Read-only log register</div>
                 </div>
@@ -559,7 +559,7 @@
               <div class="card-header" style="flex-wrap:wrap;gap:0.75rem;">
                 <div>
                   <h3 id="lb-matrix-title">Subject Log Book Matrix</h3>
-                  <p class="text-xs text-muted" style="margin-top:0.15rem;">Student list pinned on left; chronological Date &amp; Period columns across top.</p>
+                  <p class="text-xs text-muted" id="lb-matrix-desc" style="margin-top:0.15rem;">Student list pinned on left; chronological Date &amp; Period columns across top.</p>
                 </div>
                 <input type="text" id="logbook-search" class="form-control" placeholder="Search reg no or name..." style="max-width:220px;font-size:0.83rem;padding:0.4rem 0.75rem;" />
               </div>
@@ -1218,7 +1218,26 @@ function initPlacementMode() {
     const subjLbl = document.getElementById('subject-select-label');
     if (subjLbl) subjLbl.textContent = 'Placement Subject';
     const logbookBtn = document.getElementById('btn-sub-tab-logbook');
-    if (logbookBtn) logbookBtn.classList.add('hidden');
+    if (logbookBtn) {
+      logbookBtn.classList.remove('hidden');
+      logbookBtn.textContent = 'Placement Log Book Report (Matrix)';
+    }
+    const lbHeading = document.getElementById('lb-panel-heading');
+    if (lbHeading) lbHeading.textContent = 'Placement Log Book Report (Date × Subject / Slot Matrix)';
+    const lbDesc = document.getElementById('lb-panel-desc');
+    if (lbDesc) lbDesc.textContent = 'Select a Class and Placement Subject / Training Slot to view willing trainees across Dates & Sessions.';
+    const lbSubLbl = document.getElementById('lb-subject-label');
+    if (lbSubLbl) lbSubLbl.textContent = 'Placement Subject / Training Slot';
+    const lbSubSel = document.getElementById('logbook-subject');
+    if (lbSubSel) lbSubSel.innerHTML = '<option value="">All Placement Subjects / Slots</option>';
+    const kSessLbl = document.getElementById('lb-kpi-sessions-label');
+    if (kSessLbl) kSessLbl.textContent = 'Placement Sessions';
+    const kStuLbl = document.getElementById('lb-kpi-students-label');
+    if (kStuLbl) kStuLbl.textContent = 'Placement Trainees';
+    const kAvgLbl = document.getElementById('lb-kpi-avg-label');
+    if (kAvgLbl) kAvgLbl.textContent = 'Class Placement Avg %';
+    const lbMatDesc = document.getElementById('lb-matrix-desc');
+    if (lbMatDesc) lbMatDesc.textContent = 'Placement trainees pinned on left; chronological Date & Subject / Slot columns across top.';
     const tb = document.getElementById('today-badge');
     if (tb) {
       tb.textContent = 'Placement Session';
@@ -2020,9 +2039,49 @@ async function populateLogbookClassDropdown() {
 async function loadLogbookSubjects(classId) {
   const subSel = document.getElementById('logbook-subject');
   if (!subSel) return;
-  subSel.innerHTML = '<option value="">All Subjects (Periods 1–8)</option>';
+  const isPlc = isPlacementUser();
+  subSel.innerHTML = isPlc
+    ? '<option value="">All Placement Subjects / Slots</option>'
+    : '<option value="">All Subjects (Periods 1–8)</option>';
   if (!classId) return;
   try {
+    if (isPlc) {
+      const [subsRes, hrsRes] = await Promise.allSettled([
+        api.get(`/faculty/classes/${encodeURIComponent(classId)}/subjects`),
+        api.get('/faculty/hours'),
+      ]);
+      const seenCodes = new Set();
+      const subs = subsRes.status === 'fulfilled' && Array.isArray(subsRes.value) ? subsRes.value : [];
+      if (subs.length) {
+        const ogSub = document.createElement('optgroup');
+        ogSub.label = 'Placement Subjects';
+        subs.forEach(s => {
+          const code = String(s.SubjectID || '').trim();
+          if (!code) return;
+          seenCodes.add(code.toUpperCase());
+          const o = document.createElement('option');
+          o.value = code;
+          o.textContent = `${code} - ${s.SubjectName}`;
+          ogSub.appendChild(o);
+        });
+        if (ogSub.children.length) subSel.appendChild(ogSub);
+      }
+      const hrs = hrsRes.status === 'fulfilled' && Array.isArray(hrsRes.value) ? hrsRes.value : [];
+      const extraSlots = hrs.filter(h => h && h.value && !seenCodes.has(String(h.value).trim().toUpperCase()));
+      if (extraSlots.length) {
+        const ogSlot = document.createElement('optgroup');
+        ogSlot.label = 'Placement Training Slots';
+        extraSlots.forEach(h => {
+          const o = document.createElement('option');
+          o.value = h.value;
+          o.textContent = h.label || h.value;
+          ogSlot.appendChild(o);
+        });
+        subSel.appendChild(ogSlot);
+      }
+      return;
+    }
+
     const subs = await api.get(`/faculty/classes/${encodeURIComponent(classId)}/subjects`);
     if (Array.isArray(subs)) {
       subs.forEach(s => {
@@ -2077,6 +2136,8 @@ function renderSubjectLogbookMatrix(data) {
   const cols = data.columns || [];
   const rows = data.rows || [];
   const sum = data.summary || {};
+  const isPlc = data.mode === 'PLACEMENT' || isPlacementUser();
+  const pctHeader = isPlc ? 'Placement %' : 'Subject %';
 
   const kSess = document.getElementById('lb-kpi-sessions');
   const kSub = document.getElementById('lb-kpi-subject-sub');
@@ -2086,7 +2147,7 @@ function renderSubjectLogbookMatrix(data) {
   const titleEl = document.getElementById('lb-matrix-title');
 
   if (kSess) kSess.textContent = sum.total_sessions || 0;
-  if (kSub) kSub.textContent = data.subject_label || 'All Subjects';
+  if (kSub) kSub.textContent = data.subject_label || (isPlc ? 'All Placement Subjects' : 'All Subjects');
   if (kStu) kStu.textContent = sum.total_students || 0;
   if (kCls) kCls.textContent = data.class_name || data.class_id;
   if (kAvg) {
@@ -2094,17 +2155,22 @@ function renderSubjectLogbookMatrix(data) {
     kAvg.textContent = `${avg}%`;
     kAvg.style.color = avg >= 75 ? 'var(--success)' : 'var(--danger)';
   }
-  if (titleEl) titleEl.textContent = `${data.class_name || data.class_id} — ${data.subject_label || 'Subject Log Book'}`;
+  if (titleEl) titleEl.textContent = `${data.class_name || data.class_id} — ${data.subject_label || (isPlc ? 'Placement Log Book' : 'Subject Log Book')}`;
 
   const thead = document.getElementById('logbook-matrix-thead');
   const tbody = document.getElementById('logbook-matrix-tbody');
   if (!thead || !tbody) return;
 
   const colHeaders = cols.map(c => {
-    const tip = `${c.date} · ${c.hour}${c.subject_code ? ' · ' + c.subject_code : ''} (${c.faculty_name || 'Faculty'})`;
+    const subTag = isPlc
+      ? (c.short_hour || c.subject_code || 'PLC')
+      : `${c.short_hour || c.hour}${c.subject_code && data.subject_id === 'ALL' ? ' · ' + c.subject_code : ''}`;
+    const tip = isPlc
+      ? `${c.date} · ${c.subject_name || c.hour} (${c.faculty_name || 'Placement Faculty'})`
+      : `${c.date} · ${c.hour}${c.subject_code ? ' · ' + c.subject_code : ''} (${c.faculty_name || 'Faculty'})`;
     return `<th title="${escapeHtml(tip)}" style="text-align:center;min-width:74px;">
       <div style="font-size:0.74rem;font-weight:800;color:var(--gray-900);">${escapeHtml(c.short_date || c.date)}</div>
-      <div style="font-size:0.68rem;font-weight:700;color:var(--brand-600);">${escapeHtml(c.short_hour || c.hour)}${c.subject_code && data.subject_id === 'ALL' ? ' · ' + escapeHtml(c.subject_code) : ''}</div>
+      <div style="font-size:0.68rem;font-weight:700;color:var(--brand-600);">${escapeHtml(subTag)}</div>
     </th>`;
   }).join('');
 
@@ -2115,7 +2181,7 @@ function renderSubjectLogbookMatrix(data) {
       <th class="lb-sticky-col-3">Student Name</th>
       ${colHeaders}
       <th style="text-align:center;min-width:85px;">Attended</th>
-      <th style="text-align:center;min-width:80px;">Subject %</th>
+      <th style="text-align:center;min-width:80px;">${pctHeader}</th>
     </tr>
   `;
 
@@ -2184,7 +2250,8 @@ async function exportSubjectLogbookCsv() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `LogBook_${classId}_${subjectId || 'ALL'}_${todayShort()}.csv`;
+    const prefix = isPlacementUser() ? 'Placement_LogBook' : 'LogBook';
+    a.download = `${prefix}_${classId}_${subjectId || 'ALL'}_${todayShort()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('Log Book Matrix exported to CSV!', 'success');
@@ -2198,6 +2265,8 @@ function printSubjectLogbook() {
   if (!data) return;
   const cols = data.columns || [];
   const rows = data.rows || [];
+  const isPlc = data.mode === 'PLACEMENT' || isPlacementUser();
+  const titleText = isPlc ? 'Placement &amp; Training Attendance Log Book' : 'Subject Attendance Log Book';
 
   const thCols = cols.map(c => `<th>${escapeHtml(c.short_date)}<br/>${escapeHtml(c.short_hour)}</th>`).join('');
   const trRows = rows.map((r, i) => {
@@ -2210,7 +2279,7 @@ function printSubjectLogbook() {
   }).join('');
 
   const html = `<!DOCTYPE html>
-  <html lang="en"><head><meta charset="UTF-8"/><title>Faculty Log Book - ${escapeHtml(data.class_id)}</title>
+  <html lang="en"><head><meta charset="UTF-8"/><title>${isPlc ? 'Placement' : 'Faculty'} Log Book - ${escapeHtml(data.class_id)}</title>
   <style>
     body { font-family: Arial, sans-serif; margin: 16px; color: #0f172a; }
     h2 { margin: 0 0 4px; font-size: 16px; }
@@ -2222,8 +2291,8 @@ function printSubjectLogbook() {
     @media print { .no-print { display: none; } }
   </style></head><body>
   <div class="no-print" style="margin-bottom:10px;"><button onclick="window.print()" style="padding:6px 14px;background:#1e40af;color:#fff;border:none;border-radius:4px;font-weight:700;cursor:pointer;">Print Log Book (A4 Landscape)</button></div>
-  <h2>Adhi College of Engineering &amp; Technology — Subject Attendance Log Book</h2>
-  <div class="sub">Class: <strong>${escapeHtml(data.class_name || data.class_id)}</strong> (${escapeHtml(data.class_id)}) · Subject: <strong>${escapeHtml(data.subject_label || 'All')}</strong> · Sessions: <strong>${cols.length}</strong> · Faculty: <strong>${escapeHtml(getName() || 'Faculty')}</strong></div>
+  <h2>Adhi College of Engineering &amp; Technology — ${titleText}</h2>
+  <div class="sub">Class: <strong>${escapeHtml(data.class_name || data.class_id)}</strong> (${escapeHtml(data.class_id)}) · ${isPlc ? 'Training / Slot' : 'Subject'}: <strong>${escapeHtml(data.subject_label || 'All')}</strong> · Sessions: <strong>${cols.length}</strong> · Faculty: <strong>${escapeHtml(getName() || 'Faculty')}</strong></div>
   <table><thead><tr><th>#</th><th>Register No</th><th>Student Name</th>${thCols}<th>Att/Tot</th><th>%</th></tr></thead><tbody>${trRows}</tbody></table>
   </body></html>`;
 
