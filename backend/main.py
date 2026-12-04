@@ -173,11 +173,11 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # Strict Content-Security-Policy (CSP)
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.googletagmanager.com; "
+            "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://www.googletagmanager.com https://*.googletagmanager.com; "
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             "font-src 'self' https://fonts.gstatic.com data:; "
-            "img-src 'self' data: https://www.googletagmanager.com https://www.google-analytics.com blob:; "
-            "connect-src 'self' https://*.supabase.co https://*.supabase.com https://attendtrax-api.onrender.com https://attendtrax.vercel.app https://attendtrax-frontend.vercel.app https://www.google-analytics.com https://*.analytics.google.com; "
+            "img-src 'self' data: https://www.googletagmanager.com https://*.googletagmanager.com https://www.google-analytics.com https://*.google-analytics.com blob:; "
+            "connect-src 'self' https://*.supabase.co https://*.supabase.com https://attendtrax-api.onrender.com https://attendtrax.vercel.app https://attendtrax-frontend.vercel.app https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://*.googletagmanager.com; "
             "frame-ancestors 'none'; base-uri 'self'; form-action 'self';"
         )
         return response
