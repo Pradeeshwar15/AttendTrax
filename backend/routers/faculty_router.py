@@ -25,15 +25,25 @@ from services.sql_analytics import format_ist_timestamp, parse_date_str, get_can
 
 ALL_HOURS = ["PERIOD_1", "PERIOD_2", "PERIOD_3", "PERIOD_4", "PERIOD_5", "PERIOD_6", "PERIOD_7", "PERIOD_8"]
 HOUR_LABELS = {
-    "PERIOD_1": "Period 1 (08:45 - 09:35)",
-    "PERIOD_2": "Period 2 (09:35 - 10:25)",
-    "PERIOD_3": "Period 3 (10:45 - 11:35)",
-    "PERIOD_4": "Period 4 (11:35 - 12:25)",
-    "PERIOD_5": "Period 5 (01:15 - 02:05)",
-    "PERIOD_6": "Period 6 (02:05 - 02:55)",
-    "PERIOD_7": "Period 7 (03:05 - 03:55)",
-    "PERIOD_8": "Period 8 (03:55 - 04:45)",
+    "PERIOD_1": "Period 1 (09:00 - 09:45)",
+    "PERIOD_2": "Period 2 (09:45 - 10:30)",
+    "PERIOD_3": "Period 3 (10:40 - 11:25)",
+    "PERIOD_4": "Period 4 (11:25 - 12:10)",
+    "PERIOD_5": "Period 5 (12:50 - 01:35)",
+    "PERIOD_6": "Period 6 (01:35 - 02:20)",
+    "PERIOD_7": "Period 7 (02:30 - 03:15)",
+    "PERIOD_8": "Period 8 (03:15 - 04:00)",
 }
+
+async def _resolve_faculty_user_id(db: AsyncSession, current_user: dict) -> Optional[int]:
+    """Resolve the numeric users.id for the authenticated faculty member."""
+    raw_uid = current_user.get("user_id")
+    if raw_uid is not None and str(raw_uid).isdigit():
+        return int(raw_uid)
+    sub_str = str(current_user.get("sub") or current_user.get("Username") or "").strip().lower()
+    if not sub_str:
+        return None
+    return (await db.execute(select(User.id).where(func.lower(User.username) == sub_str))).scalar_one_or_none()
 
 def normalize_placement_slot(val: str) -> str:
     clean = str(val or "training_classes").strip().lower()
@@ -430,7 +440,7 @@ async def submit_attendance(
         ),
         target_fac AS (
             SELECT id FROM users 
-            WHERE id = :fac_uid_int OR username = :sub_str 
+            WHERE id = :fac_uid_int OR LOWER(username) = :sub_str 
             LIMIT 1
         ),
         check_dup AS (
@@ -438,6 +448,15 @@ async def submit_attendance(
             WHERE class_id = (SELECT id FROM target_class)
               AND session_date = :target_date
               AND slot_hour = :slot_hour
+            LIMIT 1
+        ),
+        check_fac_dup AS (
+            SELECT c.class_code, c.class_name
+            FROM attendance_sessions a
+            JOIN classes c ON c.id = a.class_id
+            WHERE a.faculty_id = (SELECT id FROM target_fac)
+              AND a.session_date = :target_date
+              AND a.slot_hour = :slot_hour
             LIMIT 1
         ),
         ins_session AS (
@@ -457,6 +476,7 @@ async def submit_attendance(
                 'LOCKED'
             FROM target_class tc
             WHERE NOT EXISTS (SELECT 1 FROM check_dup)
+              AND NOT EXISTS (SELECT 1 FROM check_fac_dup)
             RETURNING id
         ),
         ins_records AS (
@@ -474,6 +494,7 @@ async def submit_attendance(
             (SELECT id FROM target_class) AS class_id,
             (SELECT id FROM target_fac) AS faculty_id,
             (SELECT id FROM check_dup) AS duplicate_id,
+            (SELECT class_code FROM check_fac_dup) AS fac_conflict_class,
             (SELECT id FROM ins_session) AS new_session_id,
             (SELECT COUNT(*) FROM ins_records) AS inserted_count;
         """
@@ -488,6 +509,14 @@ async def submit_attendance(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Attendance for {body.class_id} on {target_date_str} ({hour_val}) has already been submitted and is locked.",
+            )
+        if row.fac_conflict_class is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"You have already marked {HOUR_LABELS.get(hour_val, hour_val)} on {target_date_str} "
+                    f"for {row.fac_conflict_class}. One faculty member cannot take attendance for two classes in the same period."
+                ),
             )
 
         _clear_all_analytics_caches()
@@ -506,25 +535,38 @@ async def submit_attendance(
 # ── Dynamic Submitted Slots & Availability Lookup ─────────────────────────────
 @router.get("/attendance/submitted-slots")
 async def list_submitted_slots_for_class_date(
-    class_id: str,
+    class_id: Optional[str] = None,
     attendance_date: Optional[str] = None,
     current_user: dict = _faculty_dep,
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Return all periods (Academic) or subjects/slots (Placement) already submitted
-    by ANY faculty for the given (class_id, attendance_date) so dropdowns hide taken slots dynamically.
+    Return all taken slots for dynamic UI filtering:
+    - Placement: flexible per-class/date subjects already marked for `class_id`.
+    - Academic: union of (1) periods already marked for `class_id` on `attendance_date` by ANY faculty
+      and (2) periods already marked by the logged-in faculty on `attendance_date` across ANY class.
     """
     target_date, target_date_str = _resolve_attendance_date(attendance_date)
     clean_cid = str(class_id or "").strip()
     is_plc = is_placement_user(current_user)
 
-    cls_cond = or_(ClassRoom.class_code == clean_cid, ClassRoom.id == int(clean_cid)) if clean_cid.isdigit() else (ClassRoom.class_code == clean_cid)
-    cid = (await db.execute(select(ClassRoom.id).where(cls_cond))).scalar_one_or_none()
-    if not cid:
-        raise HTTPException(status_code=404, detail=f"Class '{class_id}' not found.")
+    cid: Optional[int] = None
+    if clean_cid:
+        cls_cond = or_(ClassRoom.class_code == clean_cid, ClassRoom.id == int(clean_cid)) if clean_cid.isdigit() else (ClassRoom.class_code == clean_cid)
+        cid = (await db.execute(select(ClassRoom.id).where(cls_cond))).scalar_one_or_none()
+        if not cid:
+            raise HTTPException(status_code=404, detail=f"Class '{class_id}' not found.")
 
     if is_plc:
+        if cid is None:
+            return {
+                "class_id": "",
+                "date": target_date_str,
+                "iso_date": target_date.isoformat(),
+                "mode": "PLACEMENT",
+                "submitted_slots": [],
+                "details": [],
+            }
         pl_rows = (
             await db.execute(
                 select(
@@ -552,6 +594,7 @@ async def list_submitted_slots_for_class_date(
                 submitted_keys.add(topic_str.split(" - ")[0].strip().upper())
             details.append({
                 "slot": st_up,
+                "scope": "class",
                 "label": topic_str or PLACEMENT_SLOT_KEYS.get(str(slot_type or "").lower(), st_up),
                 "faculty_name": fname or "Placement Faculty",
             })
@@ -565,41 +608,87 @@ async def list_submitted_slots_for_class_date(
             "details": details,
         }
 
-    sess_rows = (
-        await db.execute(
-            select(
-                AttendanceSession.slot_hour,
-                Subject.subject_code,
-                Subject.subject_name,
-                User.full_name,
-            )
-            .outerjoin(Subject, AttendanceSession.subject_id == Subject.id)
-            .outerjoin(User, AttendanceSession.faculty_id == User.id)
-            .where(
-                and_(
-                    AttendanceSession.class_id == cid,
-                    AttendanceSession.session_date == target_date,
-                    AttendanceSession.slot_hour.in_(ALL_HOURS),
-                )
-            )
-            .order_by(AttendanceSession.slot_hour)
-        )
-    ).all()
-
-    submitted_set = set()
+    class_submitted_set = set()
+    faculty_submitted_set = set()
     details = []
-    for hr, scode, sname, fname in sess_rows:
-        hr_up = str(hr or "").strip().upper()
-        if hr_up:
-            submitted_set.add(hr_up)
-        details.append({
-            "slot": hr_up,
-            "label": HOUR_LABELS.get(hr_up, hr_up),
-            "subject_code": scode or "",
-            "subject_name": sname or "",
-            "faculty_name": fname or "Faculty",
-        })
 
+    if cid is not None:
+        sess_rows = (
+            await db.execute(
+                select(
+                    AttendanceSession.slot_hour,
+                    Subject.subject_code,
+                    Subject.subject_name,
+                    User.full_name,
+                )
+                .outerjoin(Subject, AttendanceSession.subject_id == Subject.id)
+                .outerjoin(User, AttendanceSession.faculty_id == User.id)
+                .where(
+                    and_(
+                        AttendanceSession.class_id == cid,
+                        AttendanceSession.session_date == target_date,
+                        AttendanceSession.slot_hour.in_(ALL_HOURS),
+                    )
+                )
+                .order_by(AttendanceSession.slot_hour)
+            )
+        ).all()
+
+        for hr, scode, sname, fname in sess_rows:
+            hr_up = str(hr or "").strip().upper()
+            if hr_up:
+                class_submitted_set.add(hr_up)
+            details.append({
+                "slot": hr_up,
+                "scope": "class",
+                "class_id": clean_cid,
+                "label": HOUR_LABELS.get(hr_up, hr_up),
+                "subject_code": scode or "",
+                "subject_name": sname or "",
+                "faculty_name": fname or "Faculty",
+            })
+
+    fac_id = await _resolve_faculty_user_id(db, current_user)
+    if fac_id is not None:
+        fac_conds = [
+            AttendanceSession.faculty_id == fac_id,
+            AttendanceSession.session_date == target_date,
+            AttendanceSession.slot_hour.in_(ALL_HOURS),
+        ]
+        if cid is not None:
+            fac_conds.append(AttendanceSession.class_id != cid)
+        fac_rows = (
+            await db.execute(
+                select(
+                    AttendanceSession.slot_hour,
+                    ClassRoom.class_code,
+                    ClassRoom.class_name,
+                    Subject.subject_code,
+                    Subject.subject_name,
+                )
+                .join(ClassRoom, AttendanceSession.class_id == ClassRoom.id)
+                .outerjoin(Subject, AttendanceSession.subject_id == Subject.id)
+                .where(and_(*fac_conds))
+                .order_by(AttendanceSession.slot_hour)
+            )
+        ).all()
+
+        for hr, other_code, other_name, scode, sname in fac_rows:
+            hr_up = str(hr or "").strip().upper()
+            if hr_up:
+                faculty_submitted_set.add(hr_up)
+            details.append({
+                "slot": hr_up,
+                "scope": "faculty",
+                "class_id": other_code or "",
+                "class_name": other_name or other_code or "",
+                "label": HOUR_LABELS.get(hr_up, hr_up),
+                "subject_code": scode or "",
+                "subject_name": sname or "",
+                "faculty_name": "You",
+            })
+
+    submitted_set = class_submitted_set | faculty_submitted_set
     available_hours = [
         {"value": k, "label": v}
         for k, v in HOUR_LABELS.items()
@@ -611,6 +700,8 @@ async def list_submitted_slots_for_class_date(
         "iso_date": target_date.isoformat(),
         "mode": "ACADEMIC",
         "submitted_slots": sorted(submitted_set),
+        "class_submitted_slots": sorted(class_submitted_set),
+        "faculty_submitted_slots": sorted(faculty_submitted_set),
         "available_hours": available_hours,
         "details": details,
     }
@@ -648,17 +739,74 @@ async def check_slot(
                         )
                     )
                 )
+                exists = (await db.execute(chk_stmt)).scalar_one_or_none() is not None
+                return {
+                    "already_submitted": exists,
+                    "conflict_scope": "class" if exists else None,
+                    "conflict_reason": (
+                        f"Placement attendance for {class_id} on {target_date_str} has already been recorded (Read-Only)."
+                        if exists else None
+                    ),
+                    "date": target_date_str,
+                    "iso_date": target_date.isoformat(),
+                }
             else:
                 hour_val = (hour or "PERIOD_1").strip().upper()
-                chk_stmt = select(AttendanceSession.id).where(
-                    and_(
-                        AttendanceSession.class_id == cid,
-                        AttendanceSession.session_date == target_date,
-                        AttendanceSession.slot_hour == hour_val
+                class_exists = (
+                    await db.execute(
+                        select(AttendanceSession.id).where(
+                            and_(
+                                AttendanceSession.class_id == cid,
+                                AttendanceSession.session_date == target_date,
+                                AttendanceSession.slot_hour == hour_val,
+                            )
+                        )
                     )
-                )
-            exists = (await db.execute(chk_stmt)).scalar_one_or_none() is not None
-            return {"already_submitted": exists, "date": target_date_str, "iso_date": target_date.isoformat()}
+                ).scalar_one_or_none()
+                if class_exists is not None:
+                    return {
+                        "already_submitted": True,
+                        "conflict_scope": "class",
+                        "conflict_class": str(class_id),
+                        "conflict_reason": (
+                            f"Attendance for {class_id} ({HOUR_LABELS.get(hour_val, hour_val)}) on {target_date_str} "
+                            "has already been submitted and cannot be modified."
+                        ),
+                        "date": target_date_str,
+                        "iso_date": target_date.isoformat(),
+                    }
+
+                fac_id = await _resolve_faculty_user_id(db, current_user)
+                if fac_id is not None:
+                    fac_row = (
+                        await db.execute(
+                            select(ClassRoom.class_code, ClassRoom.class_name)
+                            .join(AttendanceSession, AttendanceSession.class_id == ClassRoom.id)
+                            .where(
+                                and_(
+                                    AttendanceSession.faculty_id == fac_id,
+                                    AttendanceSession.session_date == target_date,
+                                    AttendanceSession.slot_hour == hour_val,
+                                )
+                            )
+                            .limit(1)
+                        )
+                    ).first()
+                    if fac_row is not None:
+                        other_cls = fac_row[1] or fac_row[0]
+                        return {
+                            "already_submitted": True,
+                            "conflict_scope": "faculty",
+                            "conflict_class": fac_row[0],
+                            "conflict_reason": (
+                                f"You have already marked {HOUR_LABELS.get(hour_val, hour_val)} on {target_date_str} "
+                                f"for {other_cls}. One faculty member cannot take attendance for two classes in the same period."
+                            ),
+                            "date": target_date_str,
+                            "iso_date": target_date.isoformat(),
+                        }
+
+                return {"already_submitted": False, "date": target_date_str, "iso_date": target_date.isoformat()}
     except Exception as exc:
         print(f"[Faculty Router Notice] SQL check slot error: {exc}")
 

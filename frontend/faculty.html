@@ -248,14 +248,14 @@
               <div class="form-group" id="academic-hour-group">
                 <label class="form-label" for="sel-hour">Period *</label>
                 <select id="sel-hour" class="form-control">
-                  <option value="PERIOD_1">Period 1 (08:45 - 09:35)</option>
-                  <option value="PERIOD_2">Period 2 (09:35 - 10:25)</option>
-                  <option value="PERIOD_3">Period 3 (10:45 - 11:35)</option>
-                  <option value="PERIOD_4">Period 4 (11:35 - 12:25)</option>
-                  <option value="PERIOD_5">Period 5 (01:15 - 02:05)</option>
-                  <option value="PERIOD_6">Period 6 (02:05 - 02:55)</option>
-                  <option value="PERIOD_7">Period 7 (03:05 - 03:55)</option>
-                  <option value="PERIOD_8">Period 8 (03:55 - 04:45)</option>
+                  <option value="PERIOD_1">Period 1 (09:00 - 09:45)</option>
+                  <option value="PERIOD_2">Period 2 (09:45 - 10:30)</option>
+                  <option value="PERIOD_3">Period 3 (10:40 - 11:25)</option>
+                  <option value="PERIOD_4">Period 4 (11:25 - 12:10)</option>
+                  <option value="PERIOD_5">Period 5 (12:50 - 01:35)</option>
+                  <option value="PERIOD_6">Period 6 (01:35 - 02:20)</option>
+                  <option value="PERIOD_7">Period 7 (02:30 - 03:15)</option>
+                  <option value="PERIOD_8">Period 8 (03:15 - 04:00)</option>
                 </select>
               </div>
               <div class="form-group" id="academic-subject-group">
@@ -1229,14 +1229,14 @@ function formatDisplayDate(isoStr) {
 }
 
 const ACADEMIC_PERIOD_OPTIONS = [
-  { value: 'PERIOD_1', label: 'Period 1 (08:45 - 09:35)' },
-  { value: 'PERIOD_2', label: 'Period 2 (09:35 - 10:25)' },
-  { value: 'PERIOD_3', label: 'Period 3 (10:45 - 11:35)' },
-  { value: 'PERIOD_4', label: 'Period 4 (11:35 - 12:25)' },
-  { value: 'PERIOD_5', label: 'Period 5 (01:15 - 02:05)' },
-  { value: 'PERIOD_6', label: 'Period 6 (02:05 - 02:55)' },
-  { value: 'PERIOD_7', label: 'Period 7 (03:05 - 03:55)' },
-  { value: 'PERIOD_8', label: 'Period 8 (03:55 - 04:45)' },
+  { value: 'PERIOD_1', label: 'Period 1 (09:00 - 09:45)' },
+  { value: 'PERIOD_2', label: 'Period 2 (09:45 - 10:30)' },
+  { value: 'PERIOD_3', label: 'Period 3 (10:40 - 11:25)' },
+  { value: 'PERIOD_4', label: 'Period 4 (11:25 - 12:10)' },
+  { value: 'PERIOD_5', label: 'Period 5 (12:50 - 01:35)' },
+  { value: 'PERIOD_6', label: 'Period 6 (01:35 - 02:20)' },
+  { value: 'PERIOD_7', label: 'Period 7 (02:30 - 03:15)' },
+  { value: 'PERIOD_8', label: 'Period 8 (03:15 - 04:00)' },
 ];
 
 function syncDateBadges() {
@@ -1318,6 +1318,7 @@ function initPlacementMode() {
   syncDateBadges();
 }
 initPlacementMode();
+if (!isPlacementUser()) refreshAvailableSlots();
 
 // ── Load classes ────────────────────────────────────────────────────────────
 let allClasses = [];
@@ -1411,7 +1412,7 @@ function renderAvailableHoursDropdown(submittedSet = new Set()) {
   if (!remaining.length) {
     const o = document.createElement('option');
     o.value = '';
-    o.textContent = '— All 8 Periods Already Submitted for This Date —';
+    o.textContent = '— All 8 Periods Unavailable (Already Marked / Busy) —';
     hrSel.appendChild(o);
     return;
   }
@@ -1435,15 +1436,17 @@ async function refreshAvailableSlots() {
   const dateIso = document.getElementById('sel-date')?.value || getIstTodayIso();
   const hintEl = document.getElementById('submitted-slots-hint');
 
-  if (!classId) {
-    if (!isPlacementUser()) renderAvailableHoursDropdown(new Set());
+  if (!classId && isPlacementUser()) {
     if (hintEl) { hintEl.classList.add('hidden'); hintEl.textContent = ''; }
     updateLoadButtonState();
     return;
   }
 
   try {
-    const res = await api.get(`/faculty/attendance/submitted-slots?class_id=${encodeURIComponent(classId)}&attendance_date=${encodeURIComponent(dateIso)}`, { bypassCache: true });
+    const qs = classId
+      ? `class_id=${encodeURIComponent(classId)}&attendance_date=${encodeURIComponent(dateIso)}`
+      : `attendance_date=${encodeURIComponent(dateIso)}`;
+    const res = await api.get(`/faculty/attendance/submitted-slots?${qs}`, { bypassCache: true });
     const submittedSet = new Set((res.submitted_slots || []).map(s => String(s).toUpperCase()));
     const details = Array.isArray(res.details) ? res.details : [];
 
@@ -1458,10 +1461,14 @@ async function refreshAvailableSlots() {
         const itemsHtml = details.map(d => {
           const slotLabel = escapeHtml(d.label || d.slot);
           const subPart = d.subject_code ? ` (${escapeHtml(d.subject_code)})` : '';
+          if (d.scope === 'faculty') {
+            const clsTxt = escapeHtml(d.class_id || d.class_name || 'another class');
+            return `<span class="badge badge-warning" style="margin:2px 4px 2px 0;font-size:0.72rem;">${slotLabel} — You marked ${clsTxt}${subPart}</span>`;
+          }
           const facPart = d.faculty_name ? ` by ${escapeHtml(d.faculty_name)}` : '';
           return `<span class="badge badge-info" style="margin:2px 4px 2px 0;font-size:0.72rem;">${slotLabel}${subPart}${facPart}</span>`;
         }).join('');
-        hintEl.innerHTML = `<div style="font-weight:700;margin-bottom:3px;color:#1e293b;">Already marked for ${escapeHtml(formatDisplayDate(dateIso))} (auto-hidden from selection):</div><div>${itemsHtml}</div>`;
+        hintEl.innerHTML = `<div style="font-weight:700;margin-bottom:3px;color:#1e293b;">Unavailable slots for ${escapeHtml(formatDisplayDate(dateIso))} (auto-hidden from selection):</div><div>${itemsHtml}</div>`;
         hintEl.classList.remove('hidden');
       } else {
         hintEl.classList.add('hidden');
@@ -1564,9 +1571,10 @@ document.getElementById('selection-form').addEventListener('submit', async (e) =
     const alertEl = document.getElementById('already-submitted-alert');
     const msgEl = document.getElementById('already-submitted-msg');
     const dispDate = formatDisplayDate(selDate);
-    const submittedMsg = isPlc
-      ? `Placement Training attendance for ${subjText} on ${dispDate} has already been recorded (Read-Only).`
-      : `Attendance (${slotVal}) for this Class on ${dispDate} has already been submitted and cannot be modified.`;
+    const submittedMsg = check.conflict_reason
+      || (isPlc
+        ? `Placement Training attendance for ${subjText} on ${dispDate} has already been recorded (Read-Only).`
+        : `Attendance (${slotVal}) for this Class on ${dispDate} has already been submitted and cannot be modified.`);
     if (msgEl) msgEl.textContent = submittedMsg;
     if (alertEl) {
       alertEl.classList.toggle('hidden', !check.already_submitted);
