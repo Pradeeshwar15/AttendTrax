@@ -23,9 +23,8 @@ from models import (
 )
 from services.sql_analytics import format_ist_timestamp, parse_date_str, get_canonical_daily_session_ids_subquery
 
-ALL_HOURS = ["DAY", "PERIOD_1", "PERIOD_2", "PERIOD_3", "PERIOD_4", "PERIOD_5", "PERIOD_6", "PERIOD_7", "PERIOD_8"]
+ALL_HOURS = ["PERIOD_1", "PERIOD_2", "PERIOD_3", "PERIOD_4", "PERIOD_5", "PERIOD_6", "PERIOD_7", "PERIOD_8"]
 HOUR_LABELS = {
-    "DAY": "Daily Register (Full Day)",
     "PERIOD_1": "Period 1 (08:45 - 09:35)",
     "PERIOD_2": "Period 2 (09:35 - 10:25)",
     "PERIOD_3": "Period 3 (10:45 - 11:35)",
@@ -65,9 +64,32 @@ def _resolve_placement_slot_key(hour: str, subject_id: str) -> str:
             return slug[:50]
     return "PLACEMENT"
 
-def get_ist_today_str() -> str:
+def _get_ist_today_date() -> date:
     ist_tz = timezone(timedelta(hours=5, minutes=30))
-    return datetime.now(ist_tz).strftime("%d-%m-%Y")
+    return datetime.now(ist_tz).date()
+
+
+def get_ist_today_str() -> str:
+    return _get_ist_today_date().strftime("%d-%m-%Y")
+
+
+def _resolve_attendance_date(attendance_date: Optional[str]) -> tuple[date, str]:
+    """Resolve today's IST date or a valid past date; strictly reject future dates."""
+    ist_today = _get_ist_today_date()
+    if attendance_date and str(attendance_date).strip():
+        parsed = parse_date_str(str(attendance_date).strip())
+        if not parsed:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid attendance_date format. Use YYYY-MM-DD or DD-MM-YYYY.",
+            )
+        if parsed > ist_today:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Attendance cannot be submitted for future dates.",
+            )
+        return parsed, parsed.strftime("%d-%m-%Y")
+    return ist_today, ist_today.strftime("%d-%m-%Y")
 
 router = APIRouter(prefix="/faculty", tags=["Faculty"])
 
@@ -228,8 +250,23 @@ class AttendanceEntry(BaseModel):
 class SubmitAttendanceRequest(BaseModel):
     class_id: str
     subject_id: Optional[str] = ""
-    hour: str = "DAY"   # Defaults to single daily attendance "DAY"
+    hour: str = "PERIOD_1"
+    attendance_date: Optional[str] = None
     attendance: List[AttendanceEntry]
+
+
+def _clear_all_analytics_caches() -> None:
+    try:
+        from routers.admin_router import _ADMIN_ANALYTICS_CACHE, _DEPT_ANALYTICS_CACHE
+        from routers.executive_router import _DASHBOARD_CACHE, _RADAR_CACHE
+        from services.cache_service import cache
+        _ADMIN_ANALYTICS_CACHE.clear()
+        _DEPT_ANALYTICS_CACHE.clear()
+        _DASHBOARD_CACHE.clear()
+        _RADAR_CACHE.clear()
+        cache.clear()
+    except Exception:
+        pass
 
 
 @router.post("/attendance")
@@ -239,9 +276,9 @@ async def submit_attendance(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Submits attendance records in ONE SINGLE ATOMIC SQL QUERY (under 80ms).
-    Combines class validation, faculty lookup, duplicate check, session creation,
-    and multi-row student record bulk inserts into a single PostgreSQL CTE.
+    Submits attendance records (today or past date) in ONE SINGLE ATOMIC SQL QUERY.
+    Academic period attendance automatically promotes the earliest submitted period
+    per class per date as Canonical Daily Attendance.
     """
     if not body.attendance:
         raise HTTPException(status_code=400, detail="Attendance list cannot be empty.")
@@ -252,8 +289,7 @@ async def submit_attendance(
         if st not in ("P", "A", "OD", "-"):
             raise HTTPException(status_code=400, detail=f"Invalid status '{entry.status}'. Use P, A, or OD.")
 
-    today_str = get_ist_today_str()
-    today_date = date.today()
+    target_date, target_date_str = _resolve_attendance_date(body.attendance_date)
 
     # Pre-resolve faculty user info
     raw_uid = current_user.get("user_id")
@@ -267,7 +303,7 @@ async def submit_attendance(
         "class_id_int": int(body.class_id) if str(body.class_id).isdigit() else -1,
         "fac_uid_int": fac_uid_int,
         "sub_str": sub_str,
-        "today_date": today_date,
+        "target_date": target_date,
     }
     for idx, entry in enumerate(body.attendance):
         r_k = f"r_{idx}"
@@ -303,7 +339,7 @@ async def submit_attendance(
         check_dup AS (
             SELECT id FROM placement_attendance 
             WHERE class_id = (SELECT id FROM target_class)
-              AND attendance_date = :today_date
+              AND attendance_date = :target_date
               AND (slot_type = :slot_type OR training_topic = :topic)
             LIMIT 1
         ),
@@ -315,7 +351,7 @@ async def submit_attendance(
                 s.id,
                 (SELECT id FROM target_class),
                 (SELECT id FROM target_fac),
-                :today_date,
+                :target_date,
                 :slot_type,
                 :topic,
                 v.status,
@@ -343,12 +379,14 @@ async def submit_attendance(
         if row.duplicate_id is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Placement attendance for {body.class_id} on {today_str} ({slot_label}) has already been recorded.",
+                detail=f"Placement attendance for {body.class_id} on {target_date_str} ({slot_label}) has already been recorded.",
             )
 
+        _clear_all_analytics_caches()
         return {
-            "message": f"Placement attendance ({slot_label}) recorded successfully for {row.inserted_count} student(s).",
-            "date": today_str,
+            "message": f"Placement attendance ({slot_label}) recorded for {target_date_str} ({row.inserted_count} student(s)).",
+            "date": target_date_str,
+            "iso_date": target_date.isoformat(),
             "status": "CONFIRMED",
             "type": "PLACEMENT",
             "inserted": row.inserted_count
@@ -356,7 +394,7 @@ async def submit_attendance(
 
     else:
         # ── ACADEMIC ATTENDANCE ROUTE (Single-Query Atomic CTE) ──────────────
-        hour_val = (body.hour or "DAY").strip().upper()
+        hour_val = (body.hour or "PERIOD_1").strip().upper()
 
         # Security check: Academic faculty cannot submit to placement slots
         if hour_val in PLACEMENT_SLOT_KEYS or hour_val.lower() in PLACEMENT_SLOT_ALIASES:
@@ -365,8 +403,13 @@ async def submit_attendance(
                 detail="Academic faculty cannot submit placement training attendance. Only Placement department faculty is authorized."
             )
 
-        # Period 1..8 requires a subject; Daily (DAY) register needs no subject
-        if hour_val not in ("DAY", "DAILY") and not str(body.subject_id or "").strip():
+        # Period 1..8 requires a subject; Daily (DAY) register is disabled for faculty entry
+        if hour_val in ("DAY", "DAILY"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Manual Daily Register (DAY) entry is disabled for faculty. Select Period 1 to Period 8; the first period submitted automatically records Daily Attendance."
+            )
+        if not str(body.subject_id or "").strip():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Subject is required for hourly period attendance (Period 1 to Period 8)."
@@ -374,7 +417,7 @@ async def submit_attendance(
 
         params.update({
             "slot_hour": hour_val,
-            "session_type": "DAILY" if hour_val in ("DAILY", "DAY") else "HOURLY",
+            "session_type": "HOURLY",
             "subject_id_str": str(body.subject_id or "").strip(),
             "subject_id_int": int(body.subject_id) if str(body.subject_id or "").isdigit() else -1,
         })
@@ -393,7 +436,7 @@ async def submit_attendance(
         check_dup AS (
             SELECT id FROM attendance_sessions 
             WHERE class_id = (SELECT id FROM target_class)
-              AND session_date = :today_date
+              AND session_date = :target_date
               AND slot_hour = :slot_hour
             LIMIT 1
         ),
@@ -407,7 +450,7 @@ async def submit_attendance(
                 tc.id,
                 (SELECT s.id FROM subjects s WHERE (s.subject_code = :subject_id_str OR s.id = :subject_id_int) AND s.department_id = tc.department_id LIMIT 1),
                 (SELECT id FROM target_fac),
-                :today_date,
+                :target_date,
                 :slot_hour,
                 :session_type,
                 NOW(),
@@ -444,25 +487,15 @@ async def submit_attendance(
         if row.duplicate_id is not None:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Attendance for {body.class_id} on {today_str} ({hour_val}) has already been submitted and is locked.",
+                detail=f"Attendance for {body.class_id} on {target_date_str} ({hour_val}) has already been submitted and is locked.",
             )
 
-        # Clear cached analytics so HOD/Principal/Executive portals update immediately
-        try:
-            from routers.admin_router import _ADMIN_ANALYTICS_CACHE, _DEPT_ANALYTICS_CACHE
-            from routers.executive_router import _DASHBOARD_CACHE, _RADAR_CACHE
-            from services.cache_service import cache
-            _ADMIN_ANALYTICS_CACHE.clear()
-            _DEPT_ANALYTICS_CACHE.clear()
-            _DASHBOARD_CACHE.clear()
-            _RADAR_CACHE.clear()
-            cache.clear()
-        except Exception:
-            pass
+        _clear_all_analytics_caches()
 
         return {
-            "message": f"Academic attendance ({hour_val}) saved successfully for {row.inserted_count} student(s).",
-            "date": today_str,
+            "message": f"Academic attendance ({hour_val}) on {target_date_str} saved for {row.inserted_count} student(s).",
+            "date": target_date_str,
+            "iso_date": target_date.isoformat(),
             "status": "CONFIRMED",
             "type": "ACADEMIC",
             "hour": hour_val,
@@ -470,17 +503,130 @@ async def submit_attendance(
         }
 
 
+# ── Dynamic Submitted Slots & Availability Lookup ─────────────────────────────
+@router.get("/attendance/submitted-slots")
+async def list_submitted_slots_for_class_date(
+    class_id: str,
+    attendance_date: Optional[str] = None,
+    current_user: dict = _faculty_dep,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Return all periods (Academic) or subjects/slots (Placement) already submitted
+    by ANY faculty for the given (class_id, attendance_date) so dropdowns hide taken slots dynamically.
+    """
+    target_date, target_date_str = _resolve_attendance_date(attendance_date)
+    clean_cid = str(class_id or "").strip()
+    is_plc = is_placement_user(current_user)
+
+    cls_cond = or_(ClassRoom.class_code == clean_cid, ClassRoom.id == int(clean_cid)) if clean_cid.isdigit() else (ClassRoom.class_code == clean_cid)
+    cid = (await db.execute(select(ClassRoom.id).where(cls_cond))).scalar_one_or_none()
+    if not cid:
+        raise HTTPException(status_code=404, detail=f"Class '{class_id}' not found.")
+
+    if is_plc:
+        pl_rows = (
+            await db.execute(
+                select(
+                    PlacementAttendance.slot_type,
+                    func.max(PlacementAttendance.training_topic).label("topic"),
+                    func.max(User.full_name).label("faculty_name"),
+                )
+                .outerjoin(User, PlacementAttendance.faculty_id == User.id)
+                .where(and_(PlacementAttendance.class_id == cid, PlacementAttendance.attendance_date == target_date))
+                .group_by(PlacementAttendance.slot_type)
+                .order_by(PlacementAttendance.slot_type)
+            )
+        ).all()
+
+        submitted_keys = set()
+        details = []
+        for slot_type, topic, fname in pl_rows:
+            st_up = str(slot_type or "").strip().upper()
+            if st_up:
+                submitted_keys.add(st_up)
+            if st_up == "PLACEMENT":
+                submitted_keys.add("PLC-TECH")
+            topic_str = str(topic or "").strip()
+            if topic_str and " - " in topic_str:
+                submitted_keys.add(topic_str.split(" - ")[0].strip().upper())
+            details.append({
+                "slot": st_up,
+                "label": topic_str or PLACEMENT_SLOT_KEYS.get(str(slot_type or "").lower(), st_up),
+                "faculty_name": fname or "Placement Faculty",
+            })
+
+        return {
+            "class_id": clean_cid,
+            "date": target_date_str,
+            "iso_date": target_date.isoformat(),
+            "mode": "PLACEMENT",
+            "submitted_slots": sorted(submitted_keys),
+            "details": details,
+        }
+
+    sess_rows = (
+        await db.execute(
+            select(
+                AttendanceSession.slot_hour,
+                Subject.subject_code,
+                Subject.subject_name,
+                User.full_name,
+            )
+            .outerjoin(Subject, AttendanceSession.subject_id == Subject.id)
+            .outerjoin(User, AttendanceSession.faculty_id == User.id)
+            .where(
+                and_(
+                    AttendanceSession.class_id == cid,
+                    AttendanceSession.session_date == target_date,
+                    AttendanceSession.slot_hour.in_(ALL_HOURS),
+                )
+            )
+            .order_by(AttendanceSession.slot_hour)
+        )
+    ).all()
+
+    submitted_set = set()
+    details = []
+    for hr, scode, sname, fname in sess_rows:
+        hr_up = str(hr or "").strip().upper()
+        if hr_up:
+            submitted_set.add(hr_up)
+        details.append({
+            "slot": hr_up,
+            "label": HOUR_LABELS.get(hr_up, hr_up),
+            "subject_code": scode or "",
+            "subject_name": sname or "",
+            "faculty_name": fname or "Faculty",
+        })
+
+    available_hours = [
+        {"value": k, "label": v}
+        for k, v in HOUR_LABELS.items()
+        if k not in submitted_set
+    ]
+    return {
+        "class_id": clean_cid,
+        "date": target_date_str,
+        "iso_date": target_date.isoformat(),
+        "mode": "ACADEMIC",
+        "submitted_slots": sorted(submitted_set),
+        "available_hours": available_hours,
+        "details": details,
+    }
+
+
 # ── Check if slot already submitted (Instant SQL check) ──────────────────────
 @router.get("/attendance/check")
 async def check_slot(
     class_id: str,
     subject_id: str = "",
-    hour: str = "DAY",
+    hour: str = "PERIOD_1",
+    attendance_date: Optional[str] = None,
     current_user: dict = _faculty_dep,
     db: AsyncSession = Depends(get_db),
 ):
-    today_str = get_ist_today_str()
-    today_date = date.today()
+    target_date, target_date_str = _resolve_attendance_date(attendance_date)
 
     try:
         if str(class_id).isdigit():
@@ -494,7 +640,7 @@ async def check_slot(
                 chk_stmt = select(PlacementAttendance.id).where(
                     and_(
                         PlacementAttendance.class_id == cid,
-                        PlacementAttendance.attendance_date == today_date,
+                        PlacementAttendance.attendance_date == target_date,
                         or_(
                             PlacementAttendance.slot_type == slot_key,
                             and_(bool(subject_id.strip()), PlacementAttendance.training_topic == subject_id.strip()),
@@ -503,20 +649,20 @@ async def check_slot(
                     )
                 )
             else:
-                hour_val = (hour or "DAY").strip().upper()
+                hour_val = (hour or "PERIOD_1").strip().upper()
                 chk_stmt = select(AttendanceSession.id).where(
                     and_(
                         AttendanceSession.class_id == cid,
-                        AttendanceSession.session_date == today_date,
+                        AttendanceSession.session_date == target_date,
                         AttendanceSession.slot_hour == hour_val
                     )
                 )
             exists = (await db.execute(chk_stmt)).scalar_one_or_none() is not None
-            return {"already_submitted": exists, "date": today_str}
+            return {"already_submitted": exists, "date": target_date_str, "iso_date": target_date.isoformat()}
     except Exception as exc:
         print(f"[Faculty Router Notice] SQL check slot error: {exc}")
 
-    return {"already_submitted": False, "date": today_str}
+    return {"already_submitted": False, "date": target_date_str, "iso_date": target_date.isoformat()}
 
 
 # ── Faculty Attendance Report (Sub-10ms SQL Aggregation) ─────────────────────

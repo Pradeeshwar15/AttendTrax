@@ -142,6 +142,10 @@ async def get_attendance(
         if d_str not in date_hour_map:
             date_hour_map[d_str] = {}
         date_hour_map[d_str][h_str] = st_clean
+        if h_str.startswith("PERIOD_"):
+            date_hour_map[d_str][f"H{h_str.replace('PERIOD_', '')}"] = st_clean
+        if sess_id in canonical_ids and "DAY" not in date_hour_map[d_str]:
+            date_hour_map[d_str]["DAY"] = st_clean
 
         if sub_code:
             if sub_code not in subject_map:
@@ -175,6 +179,9 @@ async def get_attendance(
         row_dict = {"date": d_str}
         for h in ALL_HOURS:
             row_dict[h] = date_hour_map[d_str].get(h, "-")
+        for idx in range(1, 9):
+            h_key = f"H{idx}"
+            row_dict[h_key] = date_hour_map[d_str].get(h_key) or date_hour_map[d_str].get(f"PERIOD_{idx}") or "-"
         datewise.append(row_dict)
 
     # ═════════════════════════════════════════════════════════════════════════

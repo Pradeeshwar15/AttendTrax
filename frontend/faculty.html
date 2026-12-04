@@ -233,16 +233,21 @@
           </div>
           <div class="card-body">
             <form id="selection-form" class="form-stack" style="gap:1rem;" novalidate>
-              <div class="form-group">
-                <label class="form-label" for="sel-class">Class</label>
-                <select id="sel-class" class="form-control">
-                  <option value="">— Select Class —</option>
-                </select>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1rem;">
+                <div class="form-group" style="margin-bottom:0;">
+                  <label class="form-label" for="sel-class">Class *</label>
+                  <select id="sel-class" class="form-control">
+                    <option value="">— Select Class —</option>
+                  </select>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                  <label class="form-label" for="sel-date">Attendance Date * <span class="text-xs text-muted" style="font-weight:400;">(Today or Past Date)</span></label>
+                  <input type="date" id="sel-date" class="form-control" required />
+                </div>
               </div>
               <div class="form-group" id="academic-hour-group">
-                <label class="form-label" for="sel-hour">Attendance Session / Period</label>
+                <label class="form-label" for="sel-hour">Period *</label>
                 <select id="sel-hour" class="form-control">
-                  <option value="DAY">Daily Attendance (Overall Register — No Subject Needed)</option>
                   <option value="PERIOD_1">Period 1 (08:45 - 09:35)</option>
                   <option value="PERIOD_2">Period 2 (09:35 - 10:25)</option>
                   <option value="PERIOD_3">Period 3 (10:45 - 11:35)</option>
@@ -253,15 +258,16 @@
                   <option value="PERIOD_8">Period 8 (03:55 - 04:45)</option>
                 </select>
               </div>
-              <div class="form-group hidden" id="academic-subject-group">
-                <label class="form-label" for="sel-subject" id="subject-select-label">Subject (Department Specific)</label>
+              <div class="form-group" id="academic-subject-group">
+                <label class="form-label" for="sel-subject" id="subject-select-label">Subject *</label>
                 <select id="sel-subject" class="form-control">
                   <option value="">— Select Subject —</option>
                 </select>
               </div>
+              <div id="submitted-slots-hint" class="text-xs hidden" style="padding:0.5rem 0.75rem;border-radius:6px;background:#f8fafc;border:1px solid #cbd5e1;color:#334155;"></div>
               <button type="submit" id="load-students-btn" class="btn btn-primary" disabled>
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-                Load Students for Today
+                <span id="load-students-btn-text">Load Students for Today</span>
               </button>
             </form>
           </div>
@@ -1206,17 +1212,72 @@ function isPlacementUser() {
   return false;
 }
 
+function getIstTodayIso() {
+  const now = new Date();
+  const utcMs = now.getTime() + (now.getTimezoneOffset() * 60000);
+  const ist = new Date(utcMs + (5.5 * 3600000));
+  const y = ist.getFullYear();
+  const m = String(ist.getMonth() + 1).padStart(2, '0');
+  const d = String(ist.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatDisplayDate(isoStr) {
+  if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return todayShort();
+  const [y, m, d] = isoStr.split('-');
+  return `${d}-${m}-${y}`;
+}
+
+const ACADEMIC_PERIOD_OPTIONS = [
+  { value: 'PERIOD_1', label: 'Period 1 (08:45 - 09:35)' },
+  { value: 'PERIOD_2', label: 'Period 2 (09:35 - 10:25)' },
+  { value: 'PERIOD_3', label: 'Period 3 (10:45 - 11:35)' },
+  { value: 'PERIOD_4', label: 'Period 4 (11:35 - 12:25)' },
+  { value: 'PERIOD_5', label: 'Period 5 (01:15 - 02:05)' },
+  { value: 'PERIOD_6', label: 'Period 6 (02:05 - 02:55)' },
+  { value: 'PERIOD_7', label: 'Period 7 (03:05 - 03:55)' },
+  { value: 'PERIOD_8', label: 'Period 8 (03:55 - 04:45)' },
+];
+
+function syncDateBadges() {
+  const dateInput = document.getElementById('sel-date');
+  const todayIso = getIstTodayIso();
+  if (dateInput) {
+    dateInput.max = todayIso;
+    if (!dateInput.value) dateInput.value = todayIso;
+  }
+  const curDate = dateInput?.value || todayIso;
+  const isToday = curDate === todayIso;
+  const disp = formatDisplayDate(curDate);
+  const tb = document.getElementById('today-badge');
+  if (tb) {
+    if (isPlacementUser()) {
+      tb.textContent = isToday ? `Placement · Today (${disp})` : `Placement · Past (${disp})`;
+      tb.className = 'badge badge-success';
+      tb.style.background = '#047857';
+      tb.style.color = '#fff';
+    } else {
+      tb.textContent = isToday ? `Today (${disp})` : `Past Date (${disp})`;
+      tb.className = isToday ? 'badge badge-info' : 'badge badge-warning';
+      tb.style.background = '';
+      tb.style.color = '';
+    }
+  }
+  const btnTxt = document.getElementById('load-students-btn-text');
+  if (btnTxt) {
+    btnTxt.textContent = isToday ? 'Load Students for Today' : `Load Students for ${disp}`;
+  }
+}
+
 function syncAcademicHourUI() {
   const hrGroup = document.getElementById('academic-hour-group');
   const subjGroup = document.getElementById('academic-subject-group');
-  const hrSel = document.getElementById('sel-hour');
   if (isPlacementUser()) {
     if (hrGroup) hrGroup.classList.add('hidden');
     if (subjGroup) subjGroup.classList.remove('hidden');
   } else {
     if (hrGroup) hrGroup.classList.remove('hidden');
-    const curHr = (hrSel?.value || 'DAY').toUpperCase();
-    if (subjGroup) subjGroup.classList.toggle('hidden', curHr === 'DAY');
+    if (subjGroup) subjGroup.classList.remove('hidden');
   }
 }
 
@@ -1225,7 +1286,7 @@ function initPlacementMode() {
     const banner = document.getElementById('placement-mode-banner');
     if (banner) banner.classList.remove('hidden');
     const subjLbl = document.getElementById('subject-select-label');
-    if (subjLbl) subjLbl.textContent = 'Placement Subject';
+    if (subjLbl) subjLbl.textContent = 'Placement Subject *';
     const logbookBtn = document.getElementById('btn-sub-tab-logbook');
     if (logbookBtn) {
       logbookBtn.classList.remove('hidden');
@@ -1247,20 +1308,14 @@ function initPlacementMode() {
     if (kAvgLbl) kAvgLbl.textContent = 'Class Placement Avg %';
     const lbMatDesc = document.getElementById('lb-matrix-desc');
     if (lbMatDesc) lbMatDesc.textContent = 'Placement trainees pinned on left; chronological Date & Subject / Slot columns across top.';
-    const tb = document.getElementById('today-badge');
-    if (tb) {
-      tb.textContent = 'Placement Session';
-      tb.className = 'badge badge-success';
-      tb.style.background = '#047857';
-      tb.style.color = '#fff';
-    }
     const entryTitle = document.querySelector('#section-mark h3');
     if (entryTitle) entryTitle.textContent = 'Placement & Training Attendance Entry';
   } else {
     const subjLbl = document.getElementById('subject-select-label');
-    if (subjLbl) subjLbl.textContent = 'Subject (Required for Periods 1–8)';
+    if (subjLbl) subjLbl.textContent = 'Subject * (Required for Period Attendance)';
   }
   syncAcademicHourUI();
+  syncDateBadges();
 }
 initPlacementMode();
 
@@ -1285,40 +1340,136 @@ async function loadClasses() {
 }
 loadClasses();
 
+let _classSubjectsCache = [];
+
+function renderSubjectDropdown(subs, submittedSet = new Set()) {
+  const selSubj = document.getElementById('sel-subject');
+  if (!selSubj) return;
+  const isPlc = isPlacementUser();
+  const prevVal = selSubj.value;
+  selSubj.innerHTML = isPlc
+    ? '<option value="">— Select Placement Subject —</option>'
+    : '<option value="">— Select Subject (Department Specific) —</option>';
+
+  const visibleSubs = isPlc
+    ? (subs || []).filter(s => !submittedSet.has(String(s.SubjectID || '').trim().toUpperCase()))
+    : (subs || []);
+
+  if (visibleSubs.length) {
+    visibleSubs.forEach(s => {
+      const o = document.createElement('option');
+      o.value = s.SubjectID;
+      o.textContent = `${s.SubjectID} - ${s.SubjectName}`;
+      selSubj.appendChild(o);
+    });
+    if (prevVal && visibleSubs.some(s => s.SubjectID === prevVal)) {
+      selSubj.value = prevVal;
+    } else if (visibleSubs.length === 1) {
+      selSubj.selectedIndex = 1;
+    }
+  } else {
+    const o = document.createElement('option');
+    o.value = '';
+    if (isPlc && (subs || []).length > 0) {
+      o.textContent = '— All Placement Subjects Already Marked for This Date —';
+    } else {
+      o.textContent = isPlc
+        ? '— No Placement Subjects Added Yet (Add in Admin Subjects) —'
+        : '— No Subject Assigned —';
+    }
+    selSubj.appendChild(o);
+  }
+}
+
 async function loadSubjectsForClass(classId) {
   const selSubj = document.getElementById('sel-subject');
   if (!selSubj) return;
+  _classSubjectsCache = [];
   if (!classId) {
     selSubj.innerHTML = '<option value="">— Select Subject —</option>';
     updateLoadButtonState();
     return;
   }
   try {
-    const isPlc = isPlacementUser();
     const subs = await api.get(`/faculty/classes/${encodeURIComponent(classId)}/subjects`);
-    selSubj.innerHTML = isPlc 
-      ? '<option value="">— Select Placement Subject —</option>' 
-      : '<option value="">— Select Subject (Department Specific) —</option>';
-    if (subs && subs.length) {
-      subs.forEach(s => {
-        const o = document.createElement('option');
-        o.value = s.SubjectID;
-        o.textContent = `${s.SubjectID} - ${s.SubjectName}`;
-        selSubj.appendChild(o);
-      });
-      if (subs.length === 1) {
-        selSubj.selectedIndex = 1;
-      }
-    } else {
-      const o = document.createElement('option');
-      o.value = '';
-      o.textContent = isPlc 
-        ? '— No Placement Subjects Added Yet (Add in Admin Subjects) —' 
-        : '— General / No Subject Assigned —';
-      selSubj.appendChild(o);
-    }
+    _classSubjectsCache = Array.isArray(subs) ? subs : [];
+    renderSubjectDropdown(_classSubjectsCache, new Set());
   } catch(err) {
     console.error('Error fetching class subjects:', err);
+  } finally {
+    updateLoadButtonState();
+  }
+}
+
+function renderAvailableHoursDropdown(submittedSet = new Set()) {
+  const hrSel = document.getElementById('sel-hour');
+  if (!hrSel) return;
+  const prevVal = hrSel.value;
+  hrSel.innerHTML = '';
+
+  const remaining = ACADEMIC_PERIOD_OPTIONS.filter(opt => !submittedSet.has(opt.value));
+  if (!remaining.length) {
+    const o = document.createElement('option');
+    o.value = '';
+    o.textContent = '— All 8 Periods Already Submitted for This Date —';
+    hrSel.appendChild(o);
+    return;
+  }
+
+  remaining.forEach(opt => {
+    const o = document.createElement('option');
+    o.value = opt.value;
+    o.textContent = opt.label;
+    hrSel.appendChild(o);
+  });
+
+  if (prevVal && remaining.some(o => o.value === prevVal)) {
+    hrSel.value = prevVal;
+  } else {
+    hrSel.selectedIndex = 0;
+  }
+}
+
+async function refreshAvailableSlots() {
+  const classId = document.getElementById('sel-class')?.value || '';
+  const dateIso = document.getElementById('sel-date')?.value || getIstTodayIso();
+  const hintEl = document.getElementById('submitted-slots-hint');
+
+  if (!classId) {
+    if (!isPlacementUser()) renderAvailableHoursDropdown(new Set());
+    if (hintEl) { hintEl.classList.add('hidden'); hintEl.textContent = ''; }
+    updateLoadButtonState();
+    return;
+  }
+
+  try {
+    const res = await api.get(`/faculty/attendance/submitted-slots?class_id=${encodeURIComponent(classId)}&attendance_date=${encodeURIComponent(dateIso)}`, { bypassCache: true });
+    const submittedSet = new Set((res.submitted_slots || []).map(s => String(s).toUpperCase()));
+    const details = Array.isArray(res.details) ? res.details : [];
+
+    if (isPlacementUser()) {
+      renderSubjectDropdown(_classSubjectsCache, submittedSet);
+    } else {
+      renderAvailableHoursDropdown(submittedSet);
+    }
+
+    if (hintEl) {
+      if (details.length) {
+        const itemsHtml = details.map(d => {
+          const slotLabel = escapeHtml(d.label || d.slot);
+          const subPart = d.subject_code ? ` (${escapeHtml(d.subject_code)})` : '';
+          const facPart = d.faculty_name ? ` by ${escapeHtml(d.faculty_name)}` : '';
+          return `<span class="badge badge-info" style="margin:2px 4px 2px 0;font-size:0.72rem;">${slotLabel}${subPart}${facPart}</span>`;
+        }).join('');
+        hintEl.innerHTML = `<div style="font-weight:700;margin-bottom:3px;color:#1e293b;">Already marked for ${escapeHtml(formatDisplayDate(dateIso))} (auto-hidden from selection):</div><div>${itemsHtml}</div>`;
+        hintEl.classList.remove('hidden');
+      } else {
+        hintEl.classList.add('hidden');
+        hintEl.innerHTML = '';
+      }
+    }
+  } catch (err) {
+    console.warn('Could not refresh submitted slots:', err);
   } finally {
     updateLoadButtonState();
   }
@@ -1327,15 +1478,14 @@ async function loadSubjectsForClass(classId) {
 function updateLoadButtonState() {
   const classId = document.getElementById('sel-class')?.value;
   const subjVal = document.getElementById('sel-subject')?.value;
-  const hrVal = (document.getElementById('sel-hour')?.value || 'DAY').toUpperCase();
+  const hrVal = (document.getElementById('sel-hour')?.value || '').toUpperCase();
+  const dateVal = document.getElementById('sel-date')?.value || '';
   const loadBtn = document.getElementById('load-students-btn');
   if (loadBtn) {
     if (isPlacementUser()) {
-      loadBtn.disabled = !classId || !subjVal;
-    } else if (hrVal === 'DAY') {
-      loadBtn.disabled = !classId;
+      loadBtn.disabled = !classId || !subjVal || !dateVal;
     } else {
-      loadBtn.disabled = !classId || !subjVal;
+      loadBtn.disabled = !classId || !hrVal || !subjVal || !dateVal;
     }
   }
 }
@@ -1346,11 +1496,24 @@ document.getElementById('sel-class').addEventListener('change', async function()
   updateLoadButtonState();
   if (classId) {
     await loadSubjectsForClass(classId);
+    await refreshAvailableSlots();
   } else {
     const selSubj = document.getElementById('sel-subject');
     if (selSubj) selSubj.innerHTML = '<option value="">— Select Subject —</option>';
+    await refreshAvailableSlots();
     updateLoadButtonState();
   }
+});
+
+document.getElementById('sel-date')?.addEventListener('change', async function() {
+  const todayIso = getIstTodayIso();
+  if (this.value && this.value > todayIso) {
+    showToast('Future dates are not allowed. Reverted to today.', 'warning');
+    this.value = todayIso;
+  }
+  syncDateBadges();
+  resetMarkSection();
+  await refreshAvailableSlots();
 });
 
 document.getElementById('sel-hour')?.addEventListener('change', () => {
@@ -1368,10 +1531,12 @@ document.getElementById('sel-subject')?.addEventListener('change', () => {
 document.getElementById('selection-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const classId   = document.getElementById('sel-class').value;
+  const selDate   = document.getElementById('sel-date')?.value || getIstTodayIso();
+  const todayIso  = getIstTodayIso();
   const subjSel   = document.getElementById('sel-subject');
   const subjVal   = subjSel?.value || '';
   const subjText  = subjSel?.selectedOptions[0]?.text || '';
-  const academicHr = (document.getElementById('sel-hour')?.value || 'DAY').toUpperCase();
+  const academicHr = (document.getElementById('sel-hour')?.value || '').toUpperCase();
   const isPlc     = isPlacementUser();
   const slotVal   = isPlc ? (subjVal || 'PLACEMENT').trim().toUpperCase().slice(0, 50) : academicHr;
 
@@ -1379,27 +1544,40 @@ document.getElementById('selection-form').addEventListener('submit', async (e) =
     showToast('Please select a Class before loading students.', 'warning');
     return;
   }
-  if ((isPlc || academicHr !== 'DAY') && !subjVal) {
-    showToast('Please select a Subject for period/placement attendance.', 'warning');
+  if (!selDate || selDate > todayIso) {
+    showToast('Please select Today or a valid past date (no future dates).', 'warning');
+    return;
+  }
+  if (!isPlc && !academicHr) {
+    showToast('All 8 periods have already been marked for this class on the selected date.', 'info');
+    return;
+  }
+  if (!subjVal) {
+    showToast('Please select a Subject before loading students.', 'warning');
     return;
   }
 
   showLoader(true);
   try {
-    const checkSubj = isPlc ? (subjText || subjVal) : (academicHr === 'DAY' ? '' : subjVal);
-    const check = await api.get(`/faculty/attendance/check?class_id=${encodeURIComponent(classId)}&subject_id=${encodeURIComponent(checkSubj)}&hour=${encodeURIComponent(slotVal)}`, { bypassCache: true });
+    const checkSubj = isPlc ? (subjText || subjVal) : subjVal;
+    const check = await api.get(`/faculty/attendance/check?class_id=${encodeURIComponent(classId)}&subject_id=${encodeURIComponent(checkSubj)}&hour=${encodeURIComponent(slotVal)}&attendance_date=${encodeURIComponent(selDate)}`, { bypassCache: true });
     const alertEl = document.getElementById('already-submitted-alert');
     const msgEl = document.getElementById('already-submitted-msg');
+    const dispDate = formatDisplayDate(selDate);
     const submittedMsg = isPlc
-      ? `Placement Training attendance for ${subjText} has already been recorded for this class today (Read-Only).`
-      : `Attendance (${slotVal}) for this Class has already been submitted today and cannot be modified.`;
+      ? `Placement Training attendance for ${subjText} on ${dispDate} has already been recorded (Read-Only).`
+      : `Attendance (${slotVal}) for this Class on ${dispDate} has already been submitted and cannot be modified.`;
     if (msgEl) msgEl.textContent = submittedMsg;
     if (alertEl) {
       alertEl.classList.toggle('hidden', !check.already_submitted);
       alertEl.style.display = check.already_submitted ? 'flex' : '';
     }
     document.getElementById('mark-section').classList.add('hidden');
-    if (check.already_submitted) { showLoader(false); return; }
+    if (check.already_submitted) {
+      await refreshAvailableSlots();
+      showLoader(false);
+      return;
+    }
     const students = await api.get(`/faculty/classes/${classId}/students`);
     renderStudentTable(students);
     document.getElementById('mark-section').classList.remove('hidden');
@@ -1490,14 +1668,15 @@ function resetMarkSection() {
 // ── Submit attendance ────────────────────────────────────────────────────────
 document.getElementById('submit-attendance-btn').addEventListener('click', async () => {
   const classId = document.getElementById('sel-class').value;
+  const selDate = document.getElementById('sel-date')?.value || getIstTodayIso();
   const subjSel = document.getElementById('sel-subject');
   const subjVal = subjSel?.value || '';
   const subjText = subjSel?.selectedOptions[0]?.text || '';
-  const academicHr = (document.getElementById('sel-hour')?.value || 'DAY').toUpperCase();
+  const academicHr = (document.getElementById('sel-hour')?.value || '').toUpperCase();
   const isPlc = isPlacementUser();
 
   const slotVal = isPlc ? (subjVal || 'PLACEMENT').trim().toUpperCase().slice(0, 50) : academicHr;
-  const submissionSubj = isPlc ? (subjText || subjVal) : (academicHr === 'DAY' ? '' : subjVal);
+  const submissionSubj = isPlc ? (subjText || subjVal) : subjVal;
 
   const attendanceRows = [];
   document.querySelectorAll('#students-tbody .attendance-chip-group').forEach(group => {
@@ -1515,22 +1694,19 @@ document.getElementById('submit-attendance-btn').addEventListener('click', async
       class_id: classId,
       subject_id: submissionSubj,
       hour: slotVal,
+      attendance_date: selDate,
       attendance: attendanceRows,
     });
     api.clearCache();
     showToast(res.message || 'Attendance submitted!', 'success');
     resetMarkSection();
     const sSubj = document.getElementById('sel-subject');
-    if (isPlc) {
-      // Keep class selected so placement faculty can immediately mark another subject for the same class
-      if (sSubj) sSubj.value = '';
-    } else {
-      // Keep class selected so academic faculty can continue marking Periods 1-8 seamlessly
-      if (sSubj) sSubj.value = '';
-    }
+    if (sSubj) sSubj.value = '';
+    await refreshAvailableSlots();
     updateLoadButtonState();
   } catch (err) {
     showToast(err.message, 'error', 6000);
+    await refreshAvailableSlots();
   } finally {
     btn.disabled  = false;
     btnText.textContent = 'Submit Attendance';

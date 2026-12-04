@@ -1000,13 +1000,6 @@ async def update_student_placement_willingness(
     user_dept = str(current_user.get("department_code") or "").upper()
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
-
-    if user_role == "DEPT_ADMIN" and not is_placement:
-        if not await _hod_owns_class(db, class_id, hod_dept):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied: cannot export attendance matrix outside your department.",
-            )
     is_super = user_role in ("ADMIN", "SUPER_ADMIN")
 
     if not (is_placement or is_super):
@@ -1047,13 +1040,6 @@ async def bulk_update_placement_willingness(
     user_dept = str(current_user.get("department_code") or "").upper()
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
-
-    if user_role == "DEPT_ADMIN" and not is_placement:
-        if not await _hod_owns_class(db, class_id, hod_dept):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied: cannot export attendance matrix outside your department.",
-            )
     is_super = user_role in ("ADMIN", "SUPER_ADMIN")
 
     if not (is_placement or is_super):
@@ -1482,12 +1468,11 @@ async def get_analytics(
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
 
-    if user_role == "DEPT_ADMIN" and not is_placement:
-        if not await _hod_owns_class(db, class_id, hod_dept):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied: cannot export attendance matrix outside your department.",
-            )
+    if user_role == "DEPT_ADMIN" and not is_placement and not hod_dept:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: HOD department scope missing.",
+        )
 
     # ═════════════════════════════════════════════════════════════════════════
     # STRICT SANDBOX: Placement HOD views placement_attendance table (filterable by dept)
@@ -1647,6 +1632,10 @@ async def student_report(
         if d_str not in date_hour_map:
             date_hour_map[d_str] = {}
         date_hour_map[d_str][h_str] = st_clean
+        if h_str.startswith("PERIOD_"):
+            date_hour_map[d_str][f"H{h_str.replace('PERIOD_', '')}"] = st_clean
+        if sess_id in canonical_ids and "DAY" not in date_hour_map[d_str]:
+            date_hour_map[d_str]["DAY"] = st_clean
 
         if sub_code:
             if sub_code not in subject_map:
@@ -1677,6 +1666,9 @@ async def student_report(
         row_dict = {"date": d_str}
         for h in ALL_HOURS:
             row_dict[h] = date_hour_map[d_str].get(h, "-")
+        for idx in range(1, 9):
+            h_key = f"H{idx}"
+            row_dict[h_key] = date_hour_map[d_str].get(h_key) or date_hour_map[d_str].get(f"PERIOD_{idx}") or "-"
         datewise.append(row_dict)
 
     return {
@@ -1719,12 +1711,11 @@ async def get_attendance_overview(
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
 
-    if user_role == "DEPT_ADMIN" and not is_placement:
-        if not await _hod_owns_class(db, class_id, hod_dept):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied: cannot export attendance matrix outside your department.",
-            )
+    if user_role == "DEPT_ADMIN" and not is_placement and not hod_dept:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: HOD department scope missing.",
+        )
 
     if is_placement:
         return await get_placement_attendance_overview(db, date)
@@ -1770,12 +1761,11 @@ async def get_daily_status_students_api(
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
 
-    if user_role == "DEPT_ADMIN" and not is_placement:
-        if not await _hod_owns_class(db, class_id, hod_dept):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied: cannot export attendance matrix outside your department.",
-            )
+    if user_role == "DEPT_ADMIN" and not is_placement and not hod_dept:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: HOD department scope missing.",
+        )
 
     dept_filter = department_code
     if is_placement:
@@ -1803,12 +1793,11 @@ async def export_daily_status_students_csv(
     username = str(current_user.get("Username") or current_user.get("sub") or "").lower()
     is_placement = (hod_dept == "PLACEMENT" or user_dept == "PLACEMENT" or "placement" in username)
 
-    if user_role == "DEPT_ADMIN" and not is_placement:
-        if not await _hod_owns_class(db, class_id, hod_dept):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied: cannot export attendance matrix outside your department.",
-            )
+    if user_role == "DEPT_ADMIN" and not is_placement and not hod_dept:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: HOD department scope missing.",
+        )
 
     dept_filter = department_code
     if is_placement:
