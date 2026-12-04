@@ -1,4 +1,6 @@
 User-agent: *
+Allow: /
+Allow: /index.html
 Disallow: /admin.html
 Disallow: /faculty.html
 Disallow: /student.html
@@ -7,3 +9,5 @@ Disallow: /admin/
 Disallow: /auth/
 Disallow: /leaves/
 Disallow: /api/
+
+Sitemap: https://attendtrax-frontend.vercel.app/sitemap.xml
