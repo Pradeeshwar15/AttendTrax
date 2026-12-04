@@ -18,7 +18,24 @@ _engine = None
 _session_factory = None
 
 
-def _build_ssl_context():
+def _build_ssl_context(db_url: str = "") -> ssl.SSLContext:
+    """Build TLS context for remote PostgreSQL; trust custom CA if provided or allow Supabase pooler chain."""
+    ca_path = (os.getenv("DB_SSL_CA_PATH") or os.getenv("PGSSLROOTCERT") or "").strip()
+    if ca_path and os.path.isfile(ca_path):
+        return ssl.create_default_context(cafile=ca_path)
+
+    ssl_verify = os.getenv("DB_SSL_VERIFY", "").strip().lower()
+    is_supabase_host = (
+        "pooler.supabase.com" in db_url
+        or ".supabase.co" in db_url
+        or ".supabase.com" in db_url
+    )
+    if ssl_verify in ("false", "0", "no") or (is_supabase_host and ssl_verify != "true"):
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        return ctx
+
     try:
         import certifi
         return ssl.create_default_context(cafile=certifi.where())
@@ -39,7 +56,7 @@ def get_engine():
         # Enforce TLS/SSL for remote PostgreSQL / Supabase connections
         is_local_pg = any(h in db_url for h in ("@localhost", "@127.0.0.1", "@postgres:"))
         if "postgresql" in db_url and not is_local_pg:
-            connect_args["ssl"] = _build_ssl_context()
+            connect_args["ssl"] = _build_ssl_context(db_url)
         # PostgreSQL / Supabase pool settings
         if ":6543" in db_url or "pooler.supabase.com" in db_url:
             connect_args["statement_cache_size"] = 0
